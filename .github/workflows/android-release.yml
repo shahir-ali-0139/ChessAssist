@@ -16,11 +16,11 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: Publish a GitHub Release with the built APKs
+        description: Publish/update a GitHub Release with the built APK
         type: boolean
-        default: false
+        default: true
       release_tag:
-        description: Optional tag name (e.g. v3.4.1). Defaults to v<pubspec-version>.
+        description: Optional tag name (e.g. v3.4.1). Defaults to "latest".
         type: string
         default: ''
 
@@ -57,47 +57,42 @@ jobs:
           # Strictly increasing version code across all builds (fits Android & tool/version.dart 0..65535).
           version_code="$((base_build + GITHUB_RUN_NUMBER))"
 
-          is_release="false"
-          release_tag=""
+          is_release="true"
+          is_rolling="false"
+          release_tag="latest"
           version_name="$base_version"
 
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            is_release="true"
             release_tag="$GITHUB_REF_NAME"
             version_name="${release_tag#v}"
-          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "${{ inputs.publish_release }}" == "true" ]]; then
-            is_release="true"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ "${{ inputs.publish_release }}" != "true" ]]; then
+              is_release="false"
+            fi
             if [[ -n "${{ inputs.release_tag }}" ]]; then
               release_tag="${{ inputs.release_tag }}"
               version_name="${release_tag#v}"
             else
-              release_tag="v$base_version"
+              is_rolling="true"
             fi
+          else
+            is_rolling="true"
           fi
 
           # Detect Android module from settings.gradle.kts.
           module="$(sed -nE 's/.*include\(":([^"]+)"\).*/\1/p' app/android/settings.gradle.kts | head -n 1)"
           module="${module:-app}"
 
-          # Avoid duplicate releases for the same tag.
-          skip_release="false"
-          if [[ "$is_release" == "true" ]]; then
-            if GH_TOKEN="${{ github.token }}" gh release view "$release_tag" > /dev/null 2>&1; then
-              echo "::notice::GitHub Release $release_tag already exists; skipping duplicate release publish."
-              skip_release="true"
-            fi
-          fi
-
           echo "base_version=$base_version" >> "$GITHUB_OUTPUT"
           echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
           echo "is_release=$is_release" >> "$GITHUB_OUTPUT"
-          echo "skip_release=$skip_release" >> "$GITHUB_OUTPUT"
+          echo "is_rolling=$is_rolling" >> "$GITHUB_OUTPUT"
           echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
           echo "module=$module" >> "$GITHUB_OUTPUT"
           echo "build_date=$(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> "$GITHUB_OUTPUT"
           echo "short_sha=${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
-          echo "Version: $version_name ($version_code), module=:$module, is_release=$is_release, tag=${release_tag:-none}"
+          echo "Version: $version_name ($version_code), module=:$module, is_release=$is_release, is_rolling=$is_rolling, tag=$release_tag"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -272,6 +267,7 @@ jobs:
           - **Auto-play until match end** — automatically recovers from transient animations, misreads, and non-geometry config changes; stops cleanly only on checkmate/stalemate, \`STOP\`, or capture loss.
           - **Permanent AUTO pawn-color detection** — automatically detects White/Black at the bottom and re-detects for each new game.
           - **Single START / STOP toggle button** — compact dark Material overlay button that toggles between \`START\` (green) and \`STOP\` (red).
+          - **Click-only move mode** — tap-to-move execution (Drag option removed).
           - **Stockfish-only engine** — bundled Stockfish 19 (ARM64 dotprod/baseline, ARMv7, x86_64).
           - **Explicit workflow state machine** — \`IDLE → INITIALIZING → DETECTING_BOARD → DETECTING_COLOR → READY → ANALYZING → VALIDATING_MOVE → EXECUTING_MOVE → WAITING_FOR_OPPONENT\`, with instant \`STOP → IDLE\`.
 
@@ -306,32 +302,56 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-      - name: Publish GitHub Release
-        if: steps.meta.outputs.is_release == 'true' && steps.meta.outputs.skip_release == 'false'
+      - name: Publish / update GitHub Release
+        if: steps.meta.outputs.is_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.release_tag }}
+          IS_ROLLING: ${{ steps.meta.outputs.is_rolling }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           SIGNED: ${{ steps.signing.outputs.signed }}
         run: |
           set -euo pipefail
-          # Ensure tag exists when triggered manually via workflow_dispatch.
-          if ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "$TAG" -m "ChessPilot Android $TAG"
-            git push origin "refs/tags/$TAG"
-          fi
-          flags=(--title "ChessPilot Android $TAG" --notes-file release-assets/RELEASE_NOTES.md)
-          if [[ "$SIGNED" != "true" ]]; then
-            flags+=(--prerelease)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [[ "$IS_ROLLING" == "true" ]]; then
+            # Always move the rolling "latest" tag to the newest successful commit.
+            git tag -fa "$TAG" -m "ChessPilot Android $VERSION_NAME (build $VERSION_CODE)"
+            git push origin "refs/tags/$TAG" --force
+            title="ChessPilot Android Latest (v$VERSION_NAME · build $VERSION_CODE)"
           else
-            flags+=(--latest)
+            if ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then
+              git tag -a "$TAG" -m "ChessPilot Android $TAG"
+              git push origin "refs/tags/$TAG"
+            fi
+            title="ChessPilot Android $TAG"
           fi
-          gh release create "$TAG" \
-            release-assets/*.apk \
-            release-assets/SHA256SUMS.txt \
-            release-assets/build-info.txt \
-            "${flags[@]}"
+
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # Remove previous assets so the new APK cleanly overrides the old one.
+            for old in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
+              gh release delete-asset "$TAG" "$old" --yes
+            done
+            gh release upload "$TAG" \
+              release-assets/*.apk \
+              release-assets/SHA256SUMS.txt \
+              release-assets/build-info.txt \
+              --clobber
+            gh release edit "$TAG" \
+              --title "$title" \
+              --notes-file release-assets/RELEASE_NOTES.md \
+              --latest
+          else
+            gh release create "$TAG" \
+              release-assets/*.apk \
+              release-assets/SHA256SUMS.txt \
+              release-assets/build-info.txt \
+              --title "$title" \
+              --notes-file release-assets/RELEASE_NOTES.md \
+              --latest
+          fi
 
       - name: Clean up signing material
         if: always()
