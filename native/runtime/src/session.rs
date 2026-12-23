@@ -1434,11 +1434,15 @@ mod tests {
             WorkflowPhase::ExecutingMove,
             WorkflowPhase::WaitingForOpponent,
         ] {
-            session.progress(0, 10, Progress::Phase(phase)).unwrap();
+            let id = session.generation.load(Ordering::Acquire);
+            session.progress(id, 10, Progress::Phase(phase)).unwrap();
             assert_eq!(session.snapshot()["workflow_state"], phase.as_str());
             session.stop();
             assert_eq!(session.snapshot()["workflow_state"], "IDLE");
             assert_eq!(session.snapshot()["auto_mode"], false);
+            // A late event from the stopped generation must not override IDLE.
+            session.progress(id, 10, Progress::Phase(phase)).unwrap();
+            assert_eq!(session.snapshot()["workflow_state"], "IDLE");
         }
     }
     #[test]
