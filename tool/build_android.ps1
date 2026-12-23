@@ -31,7 +31,7 @@ try {
             Move-Item -LiteralPath 'build/app/outputs/flutter-apk/app-release.apk' -Destination "$output/ChessPilot-$version-android-$variant.apk" -Force
         }
     }
-    & $Flutter build apk --release --target-platform 'android-arm,android-arm64,android-x86_64'
+    & $Flutter build apk --release --target-platform 'android-arm,android-arm64,android-x64'
     if ($LASTEXITCODE -ne 0) { throw 'Universal APK build failed' }
     Move-Item -LiteralPath 'build/app/outputs/flutter-apk/app-release.apk' -Destination "$output/ChessPilot-$version-android-universal.apk" -Force
     if ($IncludeDebug) {
