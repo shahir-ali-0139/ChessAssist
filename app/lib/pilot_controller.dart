@@ -145,6 +145,18 @@ class PilotController extends ChangeNotifier {
     );
   }
 
+  /// Installed Android versionCode for comparing against rolling `latest` releases.
+  Future<int> installedBuildNumber() async {
+    if (android == null) return 0;
+    try {
+      final device = await android!.updateDevice();
+      final code = device['versionCode'];
+      return code is int ? code : (code as num?)?.toInt() ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /// How this copy was installed, the phone's CPU type, and where to download updates.
   Future<({String kind, String abi, Directory folder})> updateTarget() async {
     if (android != null) {

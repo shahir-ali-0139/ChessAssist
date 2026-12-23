@@ -105,8 +105,8 @@ class _UpdateDialogState extends State<UpdateDialog> {
       ? 'Your browser will download it. Tap the download when it finishes to install it. Your settings stay.'
       : Platform.isMacOS
       // An ad-hoc signed app is a new app to macOS after each update.
-      ? 'ChessPilot will restart by itself in about a minute. macOS may ask you to allow it again. Your settings stay.'
-      : 'ChessPilot will restart by itself in about a minute. Your settings stay.';
+      ? 'ChessAssist will restart by itself in about a minute. macOS may ask you to allow it again. Your settings stay.'
+      : 'ChessAssist will restart by itself in about a minute. Your settings stay.';
 
   /// At most three one-line highlights; the full notes are one tap away.
   List<String> get highlights {
@@ -279,7 +279,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                       LinearProgressIndicator(),
                       SizedBox(height: 6),
                       Text(
-                        'Installing… ChessPilot will restart in a moment.',
+                        'Installing… ChessAssist will restart in a moment.',
                         style: muted,
                       ),
                     ],

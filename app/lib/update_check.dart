@@ -7,10 +7,11 @@ const appVersion = '3.4.0';
 
 /// Only the latest published release is read; drafts and prereleases are skipped by GitHub.
 const releasesApi =
-    'https://api.github.com/repos/OTAKUWeBer/ChessPilot/releases/latest';
+    'https://api.github.com/repos/shahir-ali-0139/ChessAssist/releases/latest';
 
-/// The only pages ChessPilot opens, and the only place it downloads updates from.
-const releasePagePrefix = 'https://github.com/OTAKUWeBer/ChessPilot/releases/';
+/// The only pages ChessAssist opens, and the only place it downloads updates from.
+const releasePagePrefix =
+    'https://github.com/shahir-ali-0139/ChessAssist/releases/';
 const downloadPrefix = '${releasePagePrefix}download/';
 
 class UpdateAsset {
@@ -24,12 +25,22 @@ class UpdateAsset {
 }
 
 class UpdateInfo {
-  const UpdateInfo(this.version, this.url, this.kind, this.notes, this.assets);
+  const UpdateInfo(
+    this.version,
+    this.url,
+    this.kind,
+    this.notes,
+    this.assets, {
+    this.buildNumber,
+  });
   final String version;
   final String url;
 
-  /// "Bug fixes", "New features" or "Major update".
+  /// "Bug fixes", "New features", "Major update" or "New build".
   final String kind;
+
+  /// Optional Android build/versionCode parsed from a rolling `latest` release.
+  final int? buildNumber;
 
   /// A short outline of the release notes for the pop-up; the full notes are on [url].
   final List<UpdateNote> notes;
@@ -152,37 +163,90 @@ List<UpdateNote> summarize(String markdown) {
   return notes;
 }
 
-/// Reads GitHub's answer. Returns an update only for a newer, normal release whose page
-/// and files are on this project's own release list.
-UpdateInfo? updateFrom(Object? json, String current) {
+/// Extracts `(version, buildNumber)` from a rolling `latest` release title or body.
+(String, int)? parseRollingVersion(Map json) {
+  final name = json['name'] is String ? json['name'] as String : '';
+  final body = json['body'] is String ? json['body'] as String : '';
+  final titleMatch = RegExp(
+    r'v?(\d{1,4}\.\d{1,4}\.\d{1,4})\s*[·\-–]\s*build\s+(\d+)',
+    caseSensitive: false,
+  ).firstMatch(name);
+  if (titleMatch != null) {
+    return (titleMatch.group(1)!, int.parse(titleMatch.group(2)!));
+  }
+  final bodyMatch = RegExp(
+    r'\*\*Version:\*\*\s*`?v?(\d{1,4}\.\d{1,4}\.\d{1,4})`?\s*\(build\s+`?(\d+)`?\)',
+    caseSensitive: false,
+  ).firstMatch(body);
+  if (bodyMatch != null) {
+    return (bodyMatch.group(1)!, int.parse(bodyMatch.group(2)!));
+  }
+  return null;
+}
+
+/// Reads GitHub's answer. Supports both versioned `v*` releases and the rolling `latest`
+/// release published automatically on every build.
+UpdateInfo? updateFrom(
+  Object? json,
+  String current, {
+  int currentBuild = 0,
+}) {
   if (json is! Map) return null;
   final tag = json['tag_name'], url = json['html_url'];
   if (tag is! String || url is! String) return null;
   if (json['draft'] == true || json['prerelease'] == true) return null;
   if (!_isOwn(url, releasePagePrefix)) return null;
-  if (!isNewer(tag, current)) return null;
-  final version = tag.startsWith('v') ? tag.substring(1) : tag;
+
+  String version;
+  String kind;
+  int? buildNumber;
+  if (tag == 'latest') {
+    final parsed = parseRollingVersion(json);
+    if (parsed == null) return null;
+    version = parsed.$1;
+    buildNumber = parsed.$2;
+    if (isNewer(version, current)) {
+      kind = updateKind(version, current);
+    } else if (parseVersion(version) != null &&
+        parseVersion(current) != null &&
+        !isNewer(current, version) &&
+        currentBuild > 0 &&
+        buildNumber > currentBuild) {
+      kind = 'New build ($buildNumber)';
+    } else {
+      return null;
+    }
+  } else {
+    if (!isNewer(tag, current)) return null;
+    version = tag.startsWith('v') ? tag.substring(1) : tag;
+    kind = updateKind(tag, current);
+  }
+
   final assets = <UpdateAsset>[];
   for (final asset in json['assets'] is List ? json['assets'] as List : []) {
     if (asset is! Map) continue;
     final name = asset['name'], link = asset['browser_download_url'];
     final size = asset['size'], digest = asset['digest'];
+    final validDigest =
+        digest is String && RegExp(r'^sha256:[0-9a-f]{64}$').hasMatch(digest);
     if (name is String &&
         link is String &&
         size is int &&
-        digest is String &&
-        RegExp(r'^sha256:[0-9a-f]{64}$').hasMatch(digest) &&
+        (validDigest || (tag == 'latest' && name.endsWith('.apk'))) &&
         _isOwn(link, downloadPrefix)) {
-      assets.add(UpdateAsset(name, link, size, digest));
+      assets.add(
+        UpdateAsset(name, link, size, validDigest ? digest : ''),
+      );
     }
   }
   final notes = json['body'];
   return UpdateInfo(
     version,
     url,
-    updateKind(tag, current),
+    kind,
     notes is String ? summarize(notes) : const [],
     assets,
+    buildNumber: buildNumber,
   );
 }
 
@@ -200,6 +264,30 @@ UpdateAsset? assetFor(
   String installKind, {
   String abi = '',
 }) {
+  if (installKind == 'android') {
+    final candidates = [
+      'ChessAssist-latest.apk',
+      'ChessAssist-v${update.version}.apk',
+      'ChessAssist-${update.version}.apk',
+      'ChessPilot-${update.version}-${switch (abi) {
+        'arm64-v8a' => 'Android-arm64.apk',
+        'armeabi-v7a' => 'Android-armv7.apk',
+        'x86_64' => 'Android-x86_64.apk',
+        _ => 'Android.apk',
+      }}',
+    ];
+    for (final wanted in candidates) {
+      for (final asset in update.assets) {
+        if (asset.name == wanted) return asset;
+      }
+    }
+    for (final asset in update.assets) {
+      if (asset.name.startsWith('ChessAssist-') && asset.name.endsWith('.apk')) {
+        return asset;
+      }
+    }
+    return null;
+  }
   final suffix = switch (installKind) {
     'windows-setup' => '-Windows-Setup.exe',
     'windows-portable' => '-Windows-Portable.zip',
@@ -207,12 +295,6 @@ UpdateAsset? assetFor(
     'linux-appimage' => '-Linux.AppImage',
     'linux-deb' => '-Linux.deb',
     'linux-run' => '-Linux-Setup.run',
-    'android' => switch (abi) {
-      'arm64-v8a' => '-Android-arm64.apk',
-      'armeabi-v7a' => '-Android-armv7.apk',
-      'x86_64' => '-Android-x86_64.apk',
-      _ => '-Android.apk',
-    },
     _ => null,
   };
   if (suffix == null) return null;
@@ -223,12 +305,15 @@ UpdateAsset? assetFor(
   return null;
 }
 
-/// One read-only request. Sends no personal data and fails quietly: an offline computer,
+/// One read-only request. Sends no personal data and fails quietly: an offline device,
 /// GitHub's rate limit or any surprise just means no notice.
-Future<UpdateInfo?> checkForUpdate({String current = appVersion}) async {
+Future<UpdateInfo?> checkForUpdate({
+  String current = appVersion,
+  int currentBuild = 0,
+}) async {
   final client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 10)
-    ..userAgent = 'ChessPilot-update-check';
+    ..userAgent = 'ChessAssist-update-check';
   try {
     final request = await client.getUrl(Uri.parse(releasesApi));
     request.headers.set(
@@ -246,7 +331,11 @@ Future<UpdateInfo?> checkForUpdate({String current = appVersion}) async {
       // The release description is a few KB; refuse anything unreasonable.
       if (bytes.length > 1024 * 1024) return null;
     }
-    return updateFrom(jsonDecode(utf8.decode(bytes)), current);
+    return updateFrom(
+      jsonDecode(utf8.decode(bytes)),
+      current,
+      currentBuild: currentBuild,
+    );
   } catch (_) {
     return null;
   } finally {

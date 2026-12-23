@@ -34,10 +34,10 @@ void main() {
 
   test('the notice never points anywhere but this project', () {
     for (final url in [
-      'https://evil.example/OTAKUWeBer/ChessPilot/releases/tag/v9.0.0',
-      'http://github.com/OTAKUWeBer/ChessPilot/releases/tag/v9.0.0',
-      'https://github.com/someone-else/ChessPilot/releases/tag/v9.0.0',
-      'https://github.com.evil.example/OTAKUWeBer/ChessPilot/releases/',
+      'https://evil.example/shahir-ali-0139/ChessAssist/releases/tag/v9.0.0',
+      'http://github.com/shahir-ali-0139/ChessAssist/releases/tag/v9.0.0',
+      'https://github.com/someone-else/ChessAssist/releases/tag/v9.0.0',
+      'https://github.com.evil.example/shahir-ali-0139/ChessAssist/releases/',
     ]) {
       expect(
         updateFrom(release('v9.0.0', url: url), '3.2.0'),
@@ -106,6 +106,32 @@ void main() {
     expect(pick('android', 'riscv64'), 'Android.apk');
     expect(updateFrom(release('v3.3.0'), '3.2.9')!.kind, 'New features');
     expect(updateFrom(release('v4.0.0'), '3.2.9')!.kind, 'Major update');
+  });
+
+  test('rolling latest release detects newer build numbers and picks ChessAssist-latest.apk', () {
+    final rolling = {
+      'tag_name': 'latest',
+      'name': 'ChessAssist Android Latest (v3.4.0 · build 25)',
+      'html_url': '${releasePagePrefix}tag/latest',
+      'draft': false,
+      'prerelease': false,
+      'body': '- **Version:** `3.4.0` (build `25`)\n- **Auto-play** improved',
+      'assets': [
+        {
+          'name': 'ChessAssist-latest.apk',
+          'browser_download_url': '${downloadPrefix}latest/ChessAssist-latest.apk',
+          'size': 123456,
+        },
+      ],
+    };
+    final found = updateFrom(rolling, '3.4.0', currentBuild: 11);
+    expect(found, isNotNull);
+    expect(found!.version, '3.4.0');
+    expect(found.buildNumber, 25);
+    expect(found.kind, 'New build (25)');
+    expect(assetFor(found, 'android', abi: 'arm64-v8a')?.name, 'ChessAssist-latest.apk');
+    expect(updateFrom(rolling, '3.4.0', currentBuild: 25), isNull);
+    expect(updateFrom(rolling, '3.4.0', currentBuild: 30), isNull);
   });
 
   test(

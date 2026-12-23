@@ -276,7 +276,8 @@ class _PilotControlsState extends State<PilotControls> {
       Future.delayed(const Duration(seconds: 5), () async {
         updateFailure = await controller.lastUpdateFailure();
         await controller.clearOldUpdates();
-        return checkForUpdate();
+        final build = await controller.installedBuildNumber();
+        return checkForUpdate(currentBuild: build);
       }).then((found) {
         if (mounted && found != null) {
           setState(() => update = found);
@@ -633,6 +634,34 @@ class _PilotControlsState extends State<PilotControls> {
     );
   }
 
+  bool checkingUpdate = false;
+
+  Future<void> _manualUpdateCheck() async {
+    if (checkingUpdate) return;
+    setState(() => checkingUpdate = true);
+    try {
+      final build = await controller.installedBuildNumber();
+      final found = await checkForUpdate(currentBuild: build);
+      if (!mounted) return;
+      if (found != null) {
+        setState(() {
+          update = found;
+          updateDismissed = false;
+        });
+        showUpdate(found);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('You are on the latest ChessAssist build.'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => checkingUpdate = false);
+    }
+  }
+
   Widget _phoneStatusCard() {
     final engineReady = controller.state!['engine_ready'] == true;
     final sharing = controller.platformState?['capture'] == true;
@@ -739,16 +768,24 @@ class _PilotControlsState extends State<PilotControls> {
               warn: !batteryUnrestricted,
             ),
             const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => DiagnosticsDialog(controller: controller),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 4,
+              children: [
+                TextButton.icon(
+                  onPressed: checkingUpdate ? null : _manualUpdateCheck,
+                  icon: const Icon(Icons.system_update_alt, size: 18),
+                  label: Text(checkingUpdate ? 'Checking…' : 'Check updates'),
                 ),
-                icon: const Icon(Icons.terminal, size: 18),
-                label: const Text('Diagnostics & logs'),
-              ),
+                TextButton.icon(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => DiagnosticsDialog(controller: controller),
+                  ),
+                  icon: const Icon(Icons.terminal, size: 18),
+                  label: const Text('Diagnostics & logs'),
+                ),
+              ],
             ),
           ],
         ),
