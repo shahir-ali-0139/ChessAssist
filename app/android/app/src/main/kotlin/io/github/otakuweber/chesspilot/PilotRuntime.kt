@@ -59,16 +59,22 @@ object PilotRuntime {
             val dotprod=features!=null && (0 until features.length()).any { features.optString(it)=="dotprod" }
             val engine=if(dotprod) "libstockfish_dotprod.so" else "libstockfish.so"
             val config = File(context.filesDir, "engine_config.txt")
-            if (!config.exists()) {
+            val existing = if (config.exists()) runCatching { config.readText() }.getOrDefault("") else ""
+            if (!config.exists() || !existing.contains("Skill Level") || !existing.contains("UCI_LimitStrength")) {
                 val cores = Runtime.getRuntime().availableProcessors()
                 val threads = if (cores >= 4) 2 else 1
                 val hashMb = when {
-                    cores >= 8 -> 128
-                    cores >= 4 -> 96
+                    cores >= 8 -> 192
+                    cores >= 4 -> 128
                     else -> 64
                 }
                 config.writeText(
-                    "# ChessPilot Adaptive Engine Configuration\nsetoption name Hash value $hashMb\nsetoption name Threads value $threads\n"
+                    "# ChessAssist Grandmaster Stockfish Configuration\n" +
+                        "setoption name Threads value $threads\n" +
+                        "setoption name Hash value $hashMb\n" +
+                        "setoption name Skill Level value 20\n" +
+                        "setoption name UCI_LimitStrength value false\n" +
+                        "setoption name MultiPV value 1\n"
                 )
             }
             initialization = JSONObject()

@@ -61,29 +61,29 @@ struct State {
     human_path: Option<PathBuf>,
     workflow_state: WorkflowPhase,
 }
-/// Computes an accuracy-vs-speed balanced Stockfish depth for this device.
+/// Computes a Grandmaster-strength adaptive Stockfish depth balanced for this device.
 pub fn adaptive_device_depth() -> u32 {
     let info = crate::cpu::detect();
     let dotprod = info.features.contains("dotprod");
     match (info.cores, dotprod) {
-        (8.., true) => 11,
-        (6.., _) | (4.., true) => 10,
-        (4.., false) => 9,
-        _ => 8,
+        (8.., true) => 14,
+        (6.., _) | (4.., true) => 13,
+        (4.., false) => 12,
+        _ => 10,
     }
 }
 
-/// Adjusts depth dynamically by game phase: slightly faster in crowded openings,
-/// full base depth in tactical middlegames, and deeper in low-piece endgames.
+/// Adjusts Grandmaster depth dynamically by game phase: strong and responsive in openings,
+/// full base depth in middlegames, and even deeper in low-piece endgames.
 pub fn adaptive_depth_for_fen(base_depth: u32, fen: Option<&str>) -> u32 {
     let Some(placement) = fen.and_then(|f| f.split_whitespace().next()) else {
         return base_depth;
     };
     let pieces = placement.chars().filter(|c| c.is_ascii_alphabetic()).count();
     if pieces >= 24 {
-        base_depth.saturating_sub(1).clamp(8, 11)
+        base_depth.saturating_sub(1).clamp(9, 13)
     } else if pieces <= 10 {
-        base_depth.saturating_add(2).clamp(10, 14)
+        base_depth.saturating_add(2).clamp(12, 16)
     } else {
         base_depth
     }
@@ -216,9 +216,11 @@ fn played(state: &mut State, outcome: MoveOutcome) -> Result<(), String> {
         } else {
             format!("Best Move: {value}\nMove Played: {value}")
         };
-        // A verified mate-in-one is checkmate; a negative mate score is still a future threat.
+        // A verified mate-in-one is checkmate; stop auto-play immediately.
         if outcome.analysis.score == Some(Score::Mate(1)) {
             state.game_result = Some("checkmate");
+            state.auto_mode = false;
+            state.workflow_state = WorkflowPhase::Idle;
             state.status = format!("Checkmate!\nMove played: {value}");
         }
     } else {
@@ -1040,6 +1042,7 @@ impl Session {
                         let mut current_pos = position;
                         let mut last_our_move_fen: Option<String> = None;
                         let mut consecutive_mismatch: u32 = 0;
+                        let mut consecutive_no_board: u32 = 0;
 
                         // Wait for two identical frames before the very first move on START
                         // so we don't fire while an opponent piece is mid-animation.
@@ -1074,6 +1077,10 @@ impl Session {
                             {
                                 break Err(crate::controller::PlayError::Stopped);
                             }
+                            if lock(&session.state).game_result.is_some() {
+                                log::info!(target: "game", "Game result recorded; stopping auto-play automatically");
+                                break Ok(None);
+                            }
                             active_settings.depth = adaptive_depth_for_fen(
                                 base_depth,
                                 current_pos.as_ref().map(|p| p.fen.as_str()),
@@ -1099,6 +1106,7 @@ impl Session {
                                 }
                                 Err(crate::controller::PlayError::OpponentToMove) => {
                                     consecutive_mismatch = 0;
+                                    consecutive_no_board = 0;
                                     current_pos = latest_known.or(current_pos);
                                     progress(Progress::Phase(
                                         crate::controller::WorkflowPhase::WaitingForOpponent,
@@ -1122,6 +1130,28 @@ impl Session {
                                     }
                                     if !lock(&session.state).capture_ready {
                                         break Err(error);
+                                    }
+                                    if lock(&session.state).game_result.is_some() {
+                                        break Ok(None);
+                                    }
+                                    // Stop automatically if no valid board is visible for a
+                                    // sustained period (e.g., resignation/timeout/game-over popup
+                                    // covering the board or user exited the match).
+                                    if matches!(error, crate::controller::PlayError::Detection(_)) {
+                                        consecutive_no_board += 1;
+                                        if consecutive_no_board >= 8 {
+                                            log::info!(
+                                                target: "game",
+                                                "No board detected across 8 consecutive checks; stopping automatically (game over or board closed)"
+                                            );
+                                            let mut state = lock(&session.state);
+                                            state.history_valid = false;
+                                            finish_game(&mut state, None);
+                                            state.status = "Game over — stopped automatically".into();
+                                            break Ok(None);
+                                        }
+                                    } else {
+                                        consecutive_no_board = 0;
                                     }
                                     let msg = error.to_string();
                                     // Surface overlay-covering errors immediately instead of
@@ -1994,8 +2024,29 @@ mod tests {
     }
     #[test]
     fn adaptive_depth_balances_opening_middlegame_and_endgame() {
-        assert_eq!(adaptive_depth_for_fen(10, None), 10);
-        // Opening (32 pieces): slightly faster.
+        assert_eq!(adaptive_depth_for_fen(14, None), 14);
+        // Opening (32 pieces): slightly faster while still GM-strength.
+        assert_eq!(
+            adaptive_depth_for_fen(
+                14,
+                Some("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+            ),
+            13
+        );
+        // Middlegame (18 pieces): full Grandmaster base depth.
+        assert_eq!(
+            adaptive_depth_for_fen(
+                14,
+                Some("r2q1rk1/pp3p2/2n5/3p4/3P4/2N5/PP3P2/R2Q1RK1 w - - 0 1")
+            ),
+            14
+        );
+        // Endgame (4 pieces): deeper and still fast.
+        assert_eq!(
+            adaptive_depth_for_fen(14, Some("4k3/8/8/4R3/8/8/4P3/4K3 w - - 0 1")),
+            16
+        );
+        // Bounds respected on low-end and high-end base depths.
         assert_eq!(
             adaptive_depth_for_fen(
                 10,
@@ -2003,30 +2054,9 @@ mod tests {
             ),
             9
         );
-        // Middlegame (18 pieces): full base depth.
         assert_eq!(
-            adaptive_depth_for_fen(
-                10,
-                Some("r2q1rk1/pp3p2/2n5/3p4/3P4/2N5/PP3P2/R2Q1RK1 w - - 0 1")
-            ),
-            10
-        );
-        // Endgame (4 pieces): deeper and still fast.
-        assert_eq!(
-            adaptive_depth_for_fen(10, Some("4k3/8/8/4R3/8/8/4P3/4K3 w - - 0 1")),
-            12
-        );
-        // Bounds respected on low-end and high-end base depths.
-        assert_eq!(
-            adaptive_depth_for_fen(
-                8,
-                Some("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
-            ),
-            8
-        );
-        assert_eq!(
-            adaptive_depth_for_fen(13, Some("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")),
-            14
+            adaptive_depth_for_fen(15, Some("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")),
+            16
         );
     }
     #[test]
