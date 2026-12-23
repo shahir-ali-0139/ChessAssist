@@ -16,10 +16,10 @@ This document describes the architectural changes made to transform ChessPilot i
   - Displays the detected side read-only (`AUTO · White at bottom`, `AUTO · Black at bottom`, or `AUTO · Detects automatically`).
   - Existing desktop controls and tests remain intact.
 
-### 2. Two-Button Floating Overlay (`PhoneOverlay.kt`)
-- Replaced the previous four-button overlay (`Play`, `Auto`, `Stop`, `×`) and manual `W/B/Auto` side-cycle button with **exactly two action buttons**:
-  - **START** — triggers automatic operation (`set_auto(true)`), detecting the board and player side, validating the position, calculating the best move, executing it in permitted environments, and continuously monitoring opponent moves.
-  - **STOP** — immediately cancels pending execution (`stop`), preserves current game state when safe, stops active frame processing, and transitions every active state to `IDLE`.
+### 2. Single START / STOP Toggle Floating Overlay (`PhoneOverlay.kt`)
+- Replaced the previous controls with a **single toggle button**:
+  - **START** (green) — starts automatic operation (`set_auto(true)`) and switches immediately to **STOP**.
+  - **STOP** (red) — cancels pending execution (`stop`), preserves current game state when safe, stops active frame processing, transitions to `IDLE`, and switches back to **START**.
 - Polished dark Material styling with rounded corners, subtle stroke, live colored status indicator dot, read-only detected side and engine metadata, draggable positioning respecting system bars and cutouts, and 48 dp minimum touch targets.
 - Foreground notification actions updated to `START`, `STOP`, and `Exit`.
 

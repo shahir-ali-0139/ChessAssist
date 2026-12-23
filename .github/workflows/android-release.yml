@@ -271,7 +271,7 @@ jobs:
           ### Key Features
           - **Auto-play until match end** — automatically recovers from transient animations, misreads, and non-geometry config changes; stops cleanly only on checkmate/stalemate, \`STOP\`, or capture loss.
           - **Permanent AUTO pawn-color detection** — automatically detects White/Black at the bottom and re-detects for each new game.
-          - **Two-button floating overlay** — compact dark Material \`START\` and \`STOP\` controls only.
+          - **Single START / STOP toggle button** — compact dark Material overlay button that toggles between \`START\` (green) and \`STOP\` (red).
           - **Stockfish-only engine** — bundled Stockfish 19 (ARM64 dotprod/baseline, ARMv7, x86_64).
           - **Explicit workflow state machine** — \`IDLE → INITIALIZING → DETECTING_BOARD → DETECTING_COLOR → READY → ANALYZING → VALIDATING_MOVE → EXECUTING_MOVE → WAITING_FOR_OPPONENT\`, with instant \`STOP → IDLE\`.
 

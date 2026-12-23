@@ -56,8 +56,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
     private var statusDot: View? = null
     private var identity: TextView? = null
     private var title: TextView? = null
-    private var startButton: Button? = null
-    private var stopButton: Button? = null
+    private var toggleButton: Button? = null
 
     private val root = LinearLayout(service).apply {
         orientation = LinearLayout.VERTICAL
@@ -312,8 +311,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
         statusDot = null
         identity = null
         title = null
-        startButton = null
-        stopButton = null
+        toggleButton = null
         (root.background as GradientDrawable).cornerRadius =
             dp(if (expanded) 18 else BUBBLE_SIZE_DP / 2).toFloat()
         if (expanded) renderPanel() else renderBubble()
@@ -429,36 +427,23 @@ class PhoneOverlay(private val service: AccessibilityService) {
         return header
     }
 
-    /** Exactly TWO action buttons: START and STOP. */
-    private fun createControls(largeText: Boolean): LinearLayout {
+    /** Single toggle button: START when idle, immediately switches to STOP when running (and vice versa). */
+    private fun createControls(@Suppress("UNUSED_PARAMETER") largeText: Boolean): LinearLayout {
         val controls = LinearLayout(service).apply {
             isBaselineAligned = false
-            orientation = if (largeText) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL
         }
-        val start = actionButton("START", "Start automatic chess analysis and play") {
-            command("set_auto", JSONObject().put("enabled", true))
+        val toggle = actionButton("START", "Start automatic chess analysis and play") {
+            if (isActive()) {
+                command("stop")
+            } else {
+                command("set_auto", JSONObject().put("enabled", true))
+            }
         }.apply {
-            backgroundTintList = buttonTint(Color.rgb(46, 125, 50))
+            backgroundTintList = buttonTint(COLOR_START)
         }
-        val stop = actionButton("STOP", "Stop automatic operation immediately") {
-            command("stop")
-        }.apply {
-            backgroundTintList = buttonTint(Color.rgb(198, 40, 40))
-        }
-        startButton = start
-        stopButton = stop
-        val firstParams = if (largeText) {
-            LinearLayout.LayoutParams(-1, dp(48))
-        } else {
-            LinearLayout.LayoutParams(0, dp(48), 1f)
-        }
-        val secondParams = if (largeText) {
-            LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(6) }
-        } else {
-            LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) }
-        }
-        controls.addView(start, firstParams)
-        controls.addView(stop, secondParams)
+        toggleButton = toggle
+        controls.addView(toggle, LinearLayout.LayoutParams(-1, dp(48)))
         return controls
     }
 
@@ -553,8 +538,19 @@ class PhoneOverlay(private val service: AccessibilityService) {
                 state.optBoolean("automation_ready") &&
                 state.optBoolean("auto_color")
             )
-        startButton?.isEnabled = canStart
-        stopButton?.isEnabled = active
+        toggleButton?.apply {
+            if (active) {
+                text = "STOP"
+                contentDescription = "Stop automatic operation immediately"
+                backgroundTintList = buttonTint(COLOR_STOP)
+                isEnabled = true
+            } else {
+                text = "START"
+                contentDescription = "Start automatic chess analysis and play"
+                backgroundTintList = buttonTint(COLOR_START)
+                isEnabled = canStart
+            }
+        }
     }
 
     fun close() {
@@ -570,8 +566,10 @@ class PhoneOverlay(private val service: AccessibilityService) {
 
     companion object {
         private const val TAG = "ChessPilotOverlay"
-        private const val PANEL_WIDTH_DP = 212
+        private const val PANEL_WIDTH_DP = 192
         private const val BUBBLE_SIZE_DP = 50
+        private val COLOR_START = Color.rgb(46, 125, 50)
+        private val COLOR_STOP = Color.rgb(198, 40, 40)
         private val COLOR_IDLE = Color.rgb(144, 164, 174)
         private val COLOR_ERROR = Color.rgb(239, 83, 80)
     }

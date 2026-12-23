@@ -435,7 +435,7 @@ class _PilotControlsState extends State<PilotControls> {
                 ),
                 content: Text(
                   controller.isAndroid
-                      ? 'Pawn color is permanently AUTO. ChessPilot automatically detects whether White or Black is at the bottom of your board and re-detects it for each new game.\n\nEnable touch control, grant floating overlay permission, and share your entire display.\n\nSwitch to your chessboard and expand the floating bubble for the two controls:\n• START — detects board & color, analyzes, executes validated moves, and keeps tracking opponent replies.\n• STOP — immediately cancels pending work, preserves game state, and lets START resume safely.'
+                      ? 'Pawn color is permanently AUTO. ChessPilot automatically detects whether White or Black is at the bottom of your board and re-detects it for each new game.\n\nEnable touch control, grant floating overlay permission, and share your entire display.\n\nSwitch to your chessboard and expand the floating bubble for the single START / STOP toggle button:\n• START — detects board & color, analyzes with Stockfish, executes validated moves, and keeps tracking opponent replies until the match ends.\n• STOP — switches instantly from START while running; tap to cancel pending work, preserve game state, and switch back to START.'
                       : 'Color screen\nF — find my color from the board (Auto)\nW / B — White / Black\nD / C — drag / click moves\n↑ / ↓ — screenshot delay\n\nWhile playing\nP — play next move\nA — Auto play on / off (start on your turn)\nK / Q — kingside / queenside castling\nEsc — stop and go back to the color screen\n\nAnywhere\n← / → — depth (Stockfish) or rating (Maia)\n\nWithout clicking ChessPilot first\n${Platform.isMacOS ? '⌥⇧P / ⌥⇧A / ⌥⇧S' : 'Alt+Shift+P / A / S'} — play next move / Auto on or off / stop${controller.hotkeyProblem == null ? '' : '\n\n${controller.hotkeyProblem}'}',
                 ),
                 actions: [
@@ -781,7 +781,7 @@ class _PilotControlsState extends State<PilotControls> {
               !touch
                   ? 'Allow ChessPilot to tap and drag chess pieces in permitted practice or bot games. Turn on ChessPilot touch control in Android Accessibility.'
                   : ready
-                  ? 'Switch to your board and use the two-button floating overlay (START / STOP).'
+                  ? 'Switch to your board and use the floating START / STOP toggle button.'
                   : preparing
                   ? 'Checking the shared display and board detector…'
                   : sharing

@@ -105,7 +105,7 @@ From 3.3:
 ## Install
 
 ### Automated Android APK Releases
-Download the latest **ChessPilot Android APK** (Stockfish-only, permanent AUTO color, two-button `START`/`STOP` overlay) directly from [**GitHub Releases**](../../releases) or from any push artifact in **Actions → Android APK Release**.
+Download the latest **ChessPilot Android APK** (Stockfish-only, permanent AUTO color, single `START`/`STOP` toggle button) directly from [**GitHub Releases**](../../releases) or from any push artifact in **Actions → Android APK Release**.
 
 - **Single universal APK:** `ChessPilot-v*.apk` (works on ARM64, ARMv7, and x86_64 — Android 7.0+ / API 24–36)
 - See [RELEASE.md](RELEASE.md) for automatic tag-based release builds and signing secret setup.
