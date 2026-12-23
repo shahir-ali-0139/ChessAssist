@@ -2,8 +2,7 @@ param(
     [Parameter(Mandatory=$true)][string]$AndroidSdk,
     [string]$Flutter = 'flutter',
     [switch]$AllowDevelopmentSigning,
-    [switch]$IncludeDebug,
-    [switch]$IncludeBundle
+    [switch]$IncludeDebug
 )
 $ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -37,11 +36,6 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Debug APK build failed' }
         Move-Item -LiteralPath 'build/app/outputs/flutter-apk/app-debug.apk' -Destination "$output/ChessPilot-$version-android-debug-arm64.apk" -Force
     }
-    if ($IncludeBundle) {
-        & $Flutter build appbundle --release --no-pub --target-platform 'android-arm,android-arm64,android-x64'
-        if ($LASTEXITCODE -ne 0) { throw 'Android App Bundle build failed' }
-        Move-Item -LiteralPath 'build/app/outputs/bundle/release/app-release.aab' -Destination "$output/ChessPilot-$version-android.aab" -Force
-    }
 } finally { Pop-Location }
 & "$PSScriptRoot/test_android_packages.ps1" -Directory $output -AndroidSdk $AndroidSdk
-Get-ChildItem -LiteralPath $output -Include '*.apk','*.aab' -File
+Get-ChildItem -LiteralPath $output -Filter '*.apk'

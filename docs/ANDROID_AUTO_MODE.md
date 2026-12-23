@@ -43,12 +43,11 @@ IDLE → INITIALIZING → DETECTING_BOARD → DETECTING_COLOR → READY
 
 ### 5. Build, Verification & GitHub Releases
 - `tool/prepare_android.ps1` now auto-detects installed Android SDK CMake versions if `3.22.1` is absent.
-- `tool/build_android.ps1` supports `-IncludeDebug` and `-IncludeBundle` to produce:
+- `tool/build_android.ps1` supports `-IncludeDebug` to produce APK artifacts only:
   - Release APKs (`armv7`, `arm64`, `x86_64`, `universal`)
   - Debug APK (`arm64`)
-  - Release Android App Bundle (`.aab`)
 - `tool/test_android_packages.ps1` auto-detects installed Android build-tools and verifies signatures, 16 KB alignment, ABIs, permissions, ONNX model hash, NNUE hash, and license notices.
-- `.github/workflows/native.yml` runs Rust tests, Flutter analysis, debug APK, release APKs, AAB, Android unit tests, and package validation.
+- `.github/workflows/native.yml` runs Rust tests, Flutter analysis, debug APK and release APK builds, Android unit tests, and package validation.
 - `.github/workflows/release.yml` publishes versioned release artifacts using repository signing secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, optional `ANDROID_CERT_SHA256`). No signing keys or passwords are committed.
 - **Platform note:** No iOS build is provided or promised; Android `MediaProjection`, overlay, and accessibility APIs are Android-specific.
 

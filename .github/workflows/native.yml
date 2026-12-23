@@ -57,9 +57,9 @@ jobs:
         run: |
           flutter pub get
           flutter analyze --no-pub
-      - name: Build and verify Android debug APK, release APKs, and AAB
+      - name: Build and verify Android debug APK and release APKs
         shell: pwsh
-        run: ./tool/build_android.ps1 -AndroidSdk $env:ANDROID_HOME -AllowDevelopmentSigning -IncludeDebug -IncludeBundle
+        run: ./tool/build_android.ps1 -AndroidSdk $env:ANDROID_HOME -AllowDevelopmentSigning -IncludeDebug
       - name: Run Android unit tests
         working-directory: app/android
         run: bash ./gradlew :app:testReleaseUnitTest -Ptarget-platform=android-arm,android-arm64,android-x64
@@ -74,9 +74,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ChessPilot-android-candidates
-          path: |
-            dist/*/android/*.apk
-            dist/*/android/*.aab
+          path: dist/*/android/*.apk
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

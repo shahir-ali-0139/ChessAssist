@@ -94,8 +94,6 @@ jobs:
           for abi in armv7 arm64 x86_64 universal; do pick "ChessPilot-$V-android-$abi.apk" apk-in; done
           debug_apk="$(find dl -type f -name "ChessPilot-$V-android-debug-arm64.apk" | head -n 1 || true)"
           if [ -n "$debug_apk" ]; then cp "$debug_apk" "out/ChessPilot-$V-Android-debug-arm64.apk"; fi
-          aab_file="$(find dl -type f -name "ChessPilot-$V-android.aab" | head -n 1 || true)"
-          if [ -n "$aab_file" ]; then cp "$aab_file" "out/ChessPilot-$V-Android.aab"; fi
           chmod +x "out/ChessPilot-$V-Linux-Portable"
 
       - name: Sign the Android packages with the maintainer key
