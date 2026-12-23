@@ -638,6 +638,8 @@ class _PilotControlsState extends State<PilotControls> {
     final sharing = controller.platformState?['capture'] == true;
     final captureReady = sharing && controller.state!['capture_ready'] == true;
     final overlayGranted = controller.platformState?['overlay'] == true;
+    final batteryUnrestricted =
+        controller.platformState?['battery_unrestricted'] == true;
     final touch = controller.platformState?['touch'] == true;
     final isInitializing =
         busy &&
@@ -730,6 +732,12 @@ class _PilotControlsState extends State<PilotControls> {
               touch ? 'Enabled' : 'Disabled',
               ok: touch,
             ),
+            _statusRow(
+              'Battery optimization',
+              batteryUnrestricted ? 'Unrestricted' : 'Optimized',
+              ok: batteryUnrestricted,
+              warn: !batteryUnrestricted,
+            ),
             const SizedBox(height: 10),
             Align(
               alignment: Alignment.centerRight,
@@ -752,6 +760,8 @@ class _PilotControlsState extends State<PilotControls> {
     final touch = controller.platformState?['touch'] == true;
     final sharing = controller.platformState?['capture'] == true;
     final overlayGranted = controller.platformState?['overlay'] == true;
+    final batteryUnrestricted =
+        controller.platformState?['battery_unrestricted'] == true;
     final ready = sharing && controller.state!['capture_ready'] == true;
     final preparing =
         busy && controller.state!['operation'] == 'initialize_capture';
@@ -851,6 +861,15 @@ class _PilotControlsState extends State<PilotControls> {
                 onPressed: () => controller.platformAction('enableOverlay'),
                 icon: const Icon(Icons.layers_outlined, size: 18),
                 label: const Text('Allow floating overlay permission'),
+              ),
+            ],
+            if (!batteryUnrestricted) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    controller.platformAction('disableBatteryOptimization'),
+                icon: const Icon(Icons.battery_saver_outlined, size: 18),
+                label: const Text('Disable battery optimization'),
               ),
             ],
           ],

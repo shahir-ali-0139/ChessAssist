@@ -51,6 +51,26 @@ class MainActivity : FlutterActivity() {
                         openReleasePage(call.arguments as? String)
                         result.success(null)
                     }
+                    "disableBatteryOptimization" -> {
+                        if (Build.VERSION.SDK_INT >= 23) {
+                            val pm = getSystemService(android.os.PowerManager::class.java)
+                            if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
+                                try {
+                                    startActivity(
+                                        Intent(
+                                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                            Uri.parse("package:$packageName"),
+                                        ),
+                                    )
+                                } catch (_: Exception) {
+                                    startActivity(
+                                        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                                    )
+                                }
+                            }
+                        }
+                        result.success(null)
+                    }
                     "enableOverlay" -> {
                         val overlayIntent = if (Build.VERSION.SDK_INT >= 23) {
                             Intent(

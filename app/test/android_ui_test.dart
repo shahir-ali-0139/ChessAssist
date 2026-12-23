@@ -40,6 +40,7 @@ class FakeAndroidController extends PilotController {
       'touch': false,
       'capture': false,
       'overlay': false,
+      'battery_unrestricted': false,
       'notifications': true,
       'workflow_state': 'IDLE',
       'error': null,
@@ -56,6 +57,9 @@ class FakeAndroidController extends PilotController {
     actions.add(name);
     if (name == 'enableOverlay') {
       platformState = {...platformState!, 'overlay': true};
+      notifyListeners();
+    } else if (name == 'disableBatteryOptimization') {
+      platformState = {...platformState!, 'battery_unrestricted': true};
       notifyListeners();
     }
   }
@@ -108,6 +112,7 @@ void main() {
       expect(find.text('Screen capture permission'), findsOneWidget);
       expect(find.text('Floating overlay permission'), findsOneWidget);
       expect(find.text('Touch control service'), findsOneWidget);
+      expect(find.text('Battery optimization'), findsOneWidget);
       expect(find.text('Diagnostics & logs'), findsOneWidget);
       expect(find.text('IDLE'), findsOneWidget);
 
@@ -134,6 +139,17 @@ void main() {
       await tester.drag(find.byType(ListView), const Offset(0, 600));
       await tester.pumpAndSettle();
       expect(find.text('Granted'), findsOneWidget);
+
+      // Disabling battery optimization invokes the native action.
+      await tester.ensureVisible(find.text('Disable battery optimization'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Disable battery optimization'));
+      await tester.pump();
+      expect(controller.actions, contains('disableBatteryOptimization'));
+      expect(find.text('Disable battery optimization'), findsNothing);
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
+      await tester.pumpAndSettle();
+      expect(find.text('Unrestricted'), findsOneWidget);
 
       expect(tester.takeException(), isNull);
     },
@@ -192,7 +208,11 @@ void main() {
     };
     controller.notifyListeners();
     await tester.pump();
-    await tester.ensureVisible(find.text('Stop'));
+    await tester.scrollUntilVisible(
+      find.text('Stop'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Stop'));
     await tester.pump();

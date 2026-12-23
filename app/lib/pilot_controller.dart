@@ -71,7 +71,7 @@ class PilotController extends ChangeNotifier {
           state!['busy'] != true) {
         command('initialize_engine');
       }
-      _timer ??= Timer.periodic(const Duration(milliseconds: 500), (_) {
+      _timer ??= Timer.periodic(const Duration(milliseconds: 750), (_) {
         command('status');
         unawaited(refreshPlatform());
       });
@@ -279,7 +279,7 @@ class PilotController extends ChangeNotifier {
       state = result['state'] as Map<String, dynamic>;
       error = state!['error'] as String?;
       if (state!['busy'] == true && _timer == null) {
-        _timer = Timer.periodic(Duration(milliseconds: isAndroid ? 500 : 100), (
+        _timer = Timer.periodic(Duration(milliseconds: isAndroid ? 750 : 100), (
           _,
         ) {
           command('status');

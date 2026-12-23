@@ -59,7 +59,12 @@ class ProjectionService : Service() {
                     display?.surface = reader?.surface
                 }
             } catch (error: Exception) { end("Capture refresh failed: ${error.message}") }
-            val nextDelay = if (PilotRuntime.isWorkflowActive() || PilotRuntime.pendingFrameRefresh) 50L else 250L
+            val nextDelay = when {
+                PilotRuntime.pendingFrameRefresh -> 60L
+                PilotRuntime.workflowState == "WAITING_FOR_OPPONENT" -> 120L
+                PilotRuntime.isWorkflowActive() -> 60L
+                else -> 400L
+            }
             frames.postDelayed(this, nextDelay)
         }
     }
@@ -186,8 +191,13 @@ class ProjectionService : Service() {
         if (!PilotRuntime.isWorkflowActive() && !PilotRuntime.pendingFrameRefresh) {
             return
         }
+        val minIntervalNs = if (PilotRuntime.workflowState == "WAITING_FOR_OPPONENT") {
+            350_000_000L
+        } else {
+            160_000_000L
+        }
         val now = System.nanoTime()
-        if (!PilotRuntime.pendingFrameRefresh && now - lastFrame < 100_000_000) return
+        if (!PilotRuntime.pendingFrameRefresh && now - lastFrame < minIntervalNs) return
         lastFrame = now
         check(geometryMatches()) { "Display geometry changed" }
         check(image.cropRect.left == 0 && image.cropRect.top == 0 &&

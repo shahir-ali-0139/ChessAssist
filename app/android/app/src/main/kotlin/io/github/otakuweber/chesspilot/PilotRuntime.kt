@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import org.json.JSONObject
@@ -60,12 +61,12 @@ object PilotRuntime {
             val config = File(context.filesDir, "engine_config.txt")
             if (!config.exists()) {
                 val cores = Runtime.getRuntime().availableProcessors()
-                val threads = when {
-                    cores >= 8 -> 3
-                    cores >= 4 -> 2
-                    else -> 1
+                val threads = if (cores >= 4) 2 else 1
+                val hashMb = when {
+                    cores >= 8 -> 128
+                    cores >= 4 -> 96
+                    else -> 64
                 }
-                val hashMb = if (cores >= 4) 128 else 64
                 config.writeText(
                     "# ChessPilot Adaptive Engine Configuration\nsetoption name Hash value $hashMb\nsetoption name Threads value $threads\n"
                 )
@@ -157,11 +158,17 @@ object PilotRuntime {
             Build.VERSION.SDK_INT < 33 ||
                 it.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         } ?: true
+        val batteryUnrestricted = context?.let {
+            Build.VERSION.SDK_INT < 23 ||
+                it.getSystemService(PowerManager::class.java)
+                    ?.isIgnoringBatteryOptimizations(it.packageName) == true
+        } ?: false
         return mapOf(
             "touch" to (PilotTouchService.current != null),
             "capture" to (captureEpoch != 0L),
             "overlay" to overlayGranted,
             "notifications" to notificationsGranted,
+            "battery_unrestricted" to batteryUnrestricted,
             "workflow_state" to workflowState,
             "error" to platformError,
         )

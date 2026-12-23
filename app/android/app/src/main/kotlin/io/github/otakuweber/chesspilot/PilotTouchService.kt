@@ -22,7 +22,8 @@ class PilotTouchService : AccessibilityService() {
                 if (epoch != 0L && !PilotRuntime.dashboardVisible) {
                     if (overlay == null) overlay = PhoneOverlay(this@PilotTouchService)
                     val now = android.os.SystemClock.uptimeMillis()
-                    if (now - lastSnapshot >= 250) {
+                    val snapshotInterval = if (PilotRuntime.isWorkflowActive()) 350L else 750L
+                    if (now - lastSnapshot >= snapshotInterval) {
                         val state = PilotRuntime.command("status").getJSONObject("state")
                         PilotRuntime.updateFromState(state)
                         overlay?.update(state)
@@ -39,7 +40,12 @@ class PilotTouchService : AccessibilityService() {
                 PilotRuntime.stopCapture("Touch service failed: ${error.message}")
             }
             if (PilotRuntime.captureEpoch != 0L) {
-                val delayMs = if (active || PilotRuntime.isWorkflowActive()) 16L else 250L
+                val delayMs = when {
+                    active || PilotRuntime.workflowState == "EXECUTING_MOVE" -> 20L
+                    PilotRuntime.workflowState == "WAITING_FOR_OPPONENT" -> 200L
+                    PilotRuntime.isWorkflowActive() -> 80L
+                    else -> 500L
+                }
                 handler.postDelayed(this, delayMs)
             }
         }
