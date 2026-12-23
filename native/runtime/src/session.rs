@@ -1789,11 +1789,11 @@ mod tests {
             ),
             11
         );
-        // Middlegame (16 pieces): full base depth.
+        // Middlegame (18 pieces): full base depth.
         assert_eq!(
             adaptive_depth_for_fen(
                 12,
-                Some("r2q1rk1/ppp2ppp/2n5/3p4/3P4/2N5/PPP2PPP/R2Q1RK1 w - - 0 1")
+                Some("r2q1rk1/pp3p2/2n5/3p4/3P4/2N5/PP3P2/R2Q1RK1 w - - 0 1")
             ),
             12
         );
