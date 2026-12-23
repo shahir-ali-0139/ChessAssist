@@ -111,6 +111,15 @@ void main() {
       expect(find.text('Diagnostics & logs'), findsOneWidget);
       expect(find.text('IDLE'), findsOneWidget);
 
+      // Stockfish-only: secondary engine selector (Maia) is removed.
+      expect(find.text('Maia'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Stockfish Depth:'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Stockfish Depth:'), findsOneWidget);
+
       // Granting overlay permission invokes the native action.
       await tester.ensureVisible(
         find.text('Allow floating overlay permission'),

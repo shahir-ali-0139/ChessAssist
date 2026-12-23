@@ -9,6 +9,9 @@ import android.util.Log
 import org.json.JSONObject
 import java.io.File
 
+internal fun isWorkflowActive(workflowState: String, engineActive: Boolean): Boolean =
+    engineActive || (workflowState != "IDLE" && workflowState != "READY")
+
 /** Process owner survives Activity recreation; process death always starts stopped. */
 object PilotRuntime {
     private const val TAG = "ChessPilotRuntime"
@@ -22,8 +25,7 @@ object PilotRuntime {
     @Volatile var pendingFrameRefresh: Boolean = false
     private var initialization = JSONObject()
 
-    fun isWorkflowActive(): Boolean =
-        engineActive || (workflowState != "IDLE" && workflowState != "READY")
+    fun isWorkflowActive(): Boolean = isWorkflowActive(workflowState, engineActive)
 
     fun updateFromState(state: JSONObject) {
         workflowState = state.optString("workflow_state", "IDLE")

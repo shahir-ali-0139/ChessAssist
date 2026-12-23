@@ -276,11 +276,23 @@ impl Session {
         let mut human = s.human;
         let mut rating = s.rating;
         if let Some(value) = args.get("engine") {
-            human = match value.as_str() {
-                Some("maia") => true,
-                Some("stockfish") => false,
-                _ => return Err("Expected stockfish or maia engine".into()),
-            };
+            if cfg!(target_os = "android") {
+                human = match value.as_str() {
+                    Some("stockfish") => false,
+                    _ => {
+                        return Err(
+                            "Only Stockfish is supported on Android; secondary engines are disabled"
+                                .into(),
+                        )
+                    }
+                };
+            } else {
+                human = match value.as_str() {
+                    Some("maia") => true,
+                    Some("stockfish") => false,
+                    _ => return Err("Expected stockfish or maia engine".into()),
+                };
+            }
         }
         if let Some(value) = args.get("rating") {
             rating = value

@@ -1,20 +1,20 @@
 package io.github.otakuweber.chesspilot
 
-import org.json.JSONObject
-import org.junit.Assert.*
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PilotWorkflowTest {
     @Test fun tracksWorkflowActiveStatesAndIdleTransition() {
-        val idle = JSONObject().put("workflow_state", "IDLE").put("busy", false).put("auto_mode", false)
-        PilotRuntime.updateFromState(idle)
-        assertFalse(PilotRuntime.isWorkflowActive())
-        assertEquals("IDLE", PilotRuntime.workflowState)
+        // IDLE and READY without active engine/auto mode are inactive (allows idle throttling).
+        assertFalse(isWorkflowActive("IDLE", false))
+        assertFalse(isWorkflowActive("READY", false))
 
-        val ready = JSONObject().put("workflow_state", "READY").put("busy", false).put("auto_mode", false)
-        PilotRuntime.updateFromState(ready)
-        assertFalse(PilotRuntime.isWorkflowActive())
+        // Busy/auto flag always marks workflow active.
+        assertTrue(isWorkflowActive("IDLE", true))
+        assertTrue(isWorkflowActive("READY", true))
 
+        // Every active state machine phase keeps capture and polling responsive.
         for (phase in listOf(
             "INITIALIZING",
             "DETECTING_BOARD",
@@ -24,14 +24,11 @@ class PilotWorkflowTest {
             "EXECUTING_MOVE",
             "WAITING_FOR_OPPONENT",
         )) {
-            val active = JSONObject().put("workflow_state", phase).put("busy", true).put("auto_mode", true)
-            PilotRuntime.updateFromState(active)
-            assertTrue("Expected $phase to be active", PilotRuntime.isWorkflowActive())
-            assertEquals(phase, PilotRuntime.workflowState)
+            assertTrue("Expected $phase to be active", isWorkflowActive(phase, false))
+            assertTrue("Expected $phase (busy) to be active", isWorkflowActive(phase, true))
         }
 
-        // STOP resets state to IDLE.
-        PilotRuntime.updateFromState(idle)
-        assertFalse(PilotRuntime.isWorkflowActive())
+        // Transitioning back to IDLE with engineActive = false stops active processing.
+        assertFalse(isWorkflowActive("IDLE", false))
     }
 }

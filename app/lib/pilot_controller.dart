@@ -30,15 +30,6 @@ class PilotController extends ChangeNotifier {
   bool _disposed = false;
   Future<void>? _closing;
 
-  /// Maia download progress from 0 to 1 while it runs, otherwise null.
-  double? humanProgress;
-  String? humanError;
-  bool _downloadingHuman = false;
-  // initialize_human was sent and has not finished yet.
-  bool _humanPending = false;
-  // A fresh download is waiting for initialize_human to verify and install it.
-  bool _humanDownloaded = false;
-
   void initialize({bool initializeEngine = true, NativeClient? client}) {
     if (_disposed || _session != null || _connecting || _closing != null) {
       return;
@@ -136,131 +127,12 @@ class PilotController extends ChangeNotifier {
   }
 
   void configure(Map<String, dynamic> values) {
-    if (isAndroid && values.containsKey('color')) {
-      // Android permanently enforces AUTO pawn-color detection.
-      command('configure', {...values, 'color': 'auto'});
-      return;
-    }
-    command('configure', values);
-  }
-
-  /// Retry Maia setup after a failed download, check or stopped setup.
-  void retryHuman() {
-    humanError = null;
-    _humanPending = false;
-    _humanDownloaded = false;
-    _syncHuman();
-    notifyListeners();
-  }
-
-  /// When Maia is selected: load it, or download it once and then load it.
-  /// Runs after every state update, and only starts work while nothing else runs.
-  void _syncHuman() {
-    final current = state;
-    if (current == null || _disposed) return;
-    final human = current['human'] as Map? ?? const {};
-    if (human['ready'] == true) {
-      _humanPending = false;
-      _humanDownloaded = false;
-      return;
-    }
-    if (current['engine'] != 'maia') {
-      _humanPending = false;
-      return;
-    }
-    if (current['busy'] == true || _downloadingHuman || humanError != null) {
-      return;
-    }
-    final missing = human['missing'] == true;
-    if (_humanPending) {
-      // The setup that was sent has finished without loading Maia.
-      _humanPending = false;
-      final failure = current['error'];
-      if (failure != null) {
-        humanError = 'Maia could not start: $failure';
-        return;
-      }
-      if (!missing) {
-        humanError = 'Maia setup was stopped.';
-        return;
-      }
-      if (_humanDownloaded) {
-        _humanDownloaded = false;
-        humanError = 'The Maia download did not pass its check.';
-        return;
-      }
-    }
-    if (missing && !_humanDownloaded) {
-      unawaited(_downloadHuman(human));
-      return;
-    }
-    _humanPending = true;
-    command('initialize_human');
-  }
-
-  Future<void> _downloadHuman(Map human) async {
-    final path = human['path'] as String?;
-    final url = human['url'] as String?;
-    final size = (human['size'] as num?)?.toInt() ?? 0;
-    if (path == null || url == null || size <= 0) return;
-    _downloadingHuman = true;
-    humanProgress = 0;
-    notifyListeners();
-    final part = File('$path.part');
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15)
-      ..userAgent = 'ChessPilot';
-    var ok = false;
-    try {
-      if (await part.exists()) await part.delete();
-      final request = await client.getUrl(Uri.parse(url));
-      final response = await request.close().timeout(
-        const Duration(seconds: 30),
-      );
-      if (response.statusCode != HttpStatus.ok) {
-        throw HttpException('server answered ${response.statusCode}');
-      }
-      final sink = part.openWrite();
-      // close() below still reports a write failure; this only stops it surfacing
-      // early as an uncaught error.
-      unawaited(sink.done.catchError((Object _) {}));
-      var received = 0;
-      var shown = 0.0;
-      try {
-        await for (final chunk in response.timeout(
-          const Duration(seconds: 30),
-        )) {
-          received += chunk.length;
-          if (received > size) throw const HttpException('file is too large');
-          sink.add(chunk);
-          final progress = received / size;
-          if (progress - shown >= 0.01) {
-            shown = progress;
-            humanProgress = progress;
-            if (!_disposed) notifyListeners();
-          }
-        }
-      } finally {
-        await sink.close();
-      }
-      if (received != size) throw const HttpException('download ended early');
-      ok = true;
-    } catch (e) {
-      humanError = 'Maia download failed. Check your connection.';
-      try {
-        if (await part.exists()) await part.delete();
-      } catch (_) {}
-      debugPrint('Maia download failed: $e');
-    } finally {
-      client.close(force: true);
-      _downloadingHuman = false;
-      humanProgress = null;
-    }
-    if (_disposed) return;
-    // Install through the normal path, which waits until no other operation runs.
-    _humanDownloaded = ok;
-    _syncHuman();
-    notifyListeners();
+    final next = <String, dynamic>{...values};
+    // Enforce Stockfish as the only engine.
+    if (next.containsKey('engine')) next['engine'] = 'stockfish';
+    // Android permanently enforces AUTO pawn-color detection.
+    if (isAndroid && next.containsKey('color')) next['color'] = 'auto';
+    command('configure', next);
   }
 
   Future<Map<String, dynamic>> diagnostics() async {
@@ -405,7 +277,6 @@ class PilotController extends ChangeNotifier {
       });
       state = result['state'] as Map<String, dynamic>;
       error = state!['error'] as String?;
-      _syncHuman();
       if (state!['busy'] == true && _timer == null) {
         _timer = Timer.periodic(Duration(milliseconds: isAndroid ? 500 : 100), (
           _,
