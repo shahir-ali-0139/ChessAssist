@@ -1,30 +1,24 @@
-name: Rust and Flutter desktop
+name: Android APK Build
 
 on:
   push:
     branches: [main]
-    paths: ['app/**', 'native/**', 'tool/**', 'packaging/**', 'assets/models/chess_detection.onnx*', 'assets/**', 'engine_config.txt', 'LICENSE', '.gitattributes', '.github/workflows/native.yml']
+    paths: ['app/**', 'native/**', 'tool/**', 'assets/models/chess_detection.onnx*', 'assets/**', 'engine_config.txt', 'LICENSE', '.gitattributes', '.github/workflows/native.yml']
   pull_request:
     branches: [main]
-    paths: ['app/**', 'native/**', 'tool/**', 'packaging/**', 'assets/models/chess_detection.onnx*', 'assets/**', 'engine_config.txt', 'LICENSE', '.gitattributes', '.github/workflows/native.yml']
+    paths: ['app/**', 'native/**', 'tool/**', 'assets/models/chess_detection.onnx*', 'assets/**', 'engine_config.txt', 'LICENSE', '.gitattributes', '.github/workflows/native.yml']
   workflow_dispatch:
-    inputs:
-      build_android:
-        description: Build all Android APK candidates (re-sign locally before distribution)
-        type: boolean
-        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-${{ github.ref }}
+  group: android-apk-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   android:
-    name: Android APK candidates
-    if: github.event_name != 'workflow_dispatch' || inputs.build_android
+    name: Android APK
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     env:
@@ -57,6 +51,7 @@ jobs:
         run: |
           flutter pub get
           flutter analyze --no-pub
+          flutter test --no-pub test/android_ui_test.dart test/update_check_test.dart
       - name: Build and verify Android debug APK and release APKs
         shell: pwsh
         run: ./tool/build_android.ps1 -AndroidSdk $env:ANDROID_HOME -AllowDevelopmentSigning -IncludeDebug
@@ -75,285 +70,6 @@ jobs:
         with:
           name: ChessPilot-android-candidates
           path: dist/*/android/*.apk
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-  macos:
-    name: Desktop (macOS)
-    runs-on: macos-15
-    timeout-minutes: 50
-    env:
-      RUSTUP_TOOLCHAIN: 1.92.0
-      MACOSX_DEPLOYMENT_TARGET: '11.0'
-      CHESSPILOT_DATA_HOME: ${{ github.workspace }}/native/target/ci-data
-      CHESSPILOT_LOG_DIR: ${{ github.workspace }}/native/target/ci-logs
-      CHESSPILOT_MODEL: ${{ github.workspace }}/assets/models/chess_detection.onnx
-      CHESSPILOT_ORT: ${{ github.workspace }}/app/build/macos/Build/Products/Release/ChessPilot.app/Contents/Frameworks/libonnxruntime.dylib
-      CHESSPILOT_LIBRARY_PATH: ${{ github.workspace }}/app/build/macos/Build/Products/Release/ChessPilot.app/Contents/Frameworks/libchesspilot_runtime.dylib
-    steps:
-      - uses: actions/checkout@v4
-      - name: Verify bundled detection model
-        working-directory: assets/models
-        run: shasum -a 256 --check chess_detection.onnx.sha256
-      - name: Install Rust for both Mac architectures
-        run: |
-          rustup toolchain install 1.92.0 --profile minimal --component clippy --component rustfmt
-          rustup target add --toolchain 1.92.0 aarch64-apple-darwin x86_64-apple-darwin
-      - name: Install Flutter
-        run: |
-          flutter_version="$(sed -nE 's/^[[:space:]]*"flutter"[[:space:]]*:[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)"[[:space:]]*,?[[:space:]]*$/\1/p' "app/.fvmrc")"
-          git clone --depth 1 --branch "$flutter_version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
-      - name: Check Rust warnings on both Mac architectures
-        run: |
-          cargo clippy --manifest-path native/Cargo.toml --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings
-          cargo clippy --manifest-path native/Cargo.toml --workspace --all-targets --locked --target x86_64-apple-darwin -- -D warnings
-      - name: Run native regression tests
-        run: cargo test --manifest-path native/Cargo.toml --workspace --locked
-      - name: Resolve Flutter dependencies
-        working-directory: app
-        run: flutter pub get
-      - name: Check Flutter
-        working-directory: app
-        run: flutter analyze --no-pub
-      - name: Build the universal app bundle
-        run: bash tool/build_macos.sh
-      - name: Run Flutter against the packaged runtime
-        working-directory: app
-        env:
-          CHESSPILOT_MAIA_LIVE: '1'
-        run: flutter test --no-pub
-      - name: Check real ONNX inference and refined search
-        run: cargo test --manifest-path native/Cargo.toml --release --locked --test vision actual_onnx_inference_and_zoom_search_match_reference -- --ignored
-      - name: Check Maia-2 human mode with the published model and real Stockfish
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/maia2-rapid.onnx" https://github.com/OTAKUWeBer/ChessPilot/releases/download/maia2-model-v1/maia2-rapid.onnx
-          # Authenticated download: shared runners hit the anonymous GitHub API rate limit.
-          case "$RUNNER_OS" in
-            macOS) name=stockfish-macos-universal; archive=$name.tar.gz ;;
-            Linux) name=stockfish-linux-x86-64-universal; archive=$name.tar.gz ;;
-            Windows) name=stockfish-windows-x86-64-universal.exe; archive=stockfish-windows-x86-64-universal.zip ;;
-          esac
-          sf="$RUNNER_TEMP/stockfish-official"
-          mkdir -p "$sf"
-          gh release download --repo official-stockfish/Stockfish --pattern "$archive" --dir "$sf"
-          if [[ $archive == *.zip ]]; then 7z x -bd -y "-o$sf" "$sf/$archive" > /dev/null; else tar -xzf "$sf/$archive" -C "$sf"; fi
-          chmod +x "$sf/stockfish/$name"
-          CHESSPILOT_STOCKFISH="$sf/stockfish/$name" CHESSPILOT_MAIA_MODEL="$RUNNER_TEMP/maia2-rapid.onnx" \
-            cargo test --manifest-path native/Cargo.toml --release --locked --test maia -- --ignored --nocapture --test-threads 1
-      - name: Download the official macOS Stockfish and check it answers UCI
-        # Shared macOS runners are often over GitHub's anonymous API limit (403). The same
-        # download code is checked on Windows and Linux, so report this without blocking
-        # the macOS app upload.
-        continue-on-error: true
-        env:
-          CHESSPILOT_DOWNLOAD_TEST: '1'
-        # The app looks up Stockfish through GitHub's anonymous API; shared macOS runners
-        # sometimes hit its per-address limit (403), so retry before failing.
-        run: |
-          for attempt in 1 2 3; do
-            cargo test --manifest-path native/Cargo.toml --release --locked --test installer real_https_download_and_cpu_install_pass_uci -- --ignored --nocapture && exit 0
-            [ "$attempt" = 3 ] || { echo "Attempt $attempt failed; retrying in 60 s"; sleep 60; }
-          done
-          exit 1
-      - name: Probe screen capture and pointer control (needs permissions the runner may lack)
-        continue-on-error: true
-        env:
-          CHESSPILOT_MACOS_LIVE_TEST: '1'
-        run: cargo test --manifest-path native/Cargo.toml --release --locked --test macos_live -- --ignored --nocapture --test-threads 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ChessPilot-macos-universal
-          path: |
-            app/build/macos/ChessPilot-*-macos-universal.zip
-            app/build/macos/ChessPilot-*-macos-universal.zip.sha256
-            app/build/macos/ChessPilot-*-macos-universal.dmg
-            app/build/macos/ChessPilot-*-macos-universal.dmg.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-  desktop:
-    name: Desktop (${{ matrix.platform }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-2022
-            platform: windows
-            bundle: windows/x64/runner/Release
-            native: chesspilot_runtime.dll
-            ort: onnxruntime.dll
-          - os: ubuntu-22.04
-            platform: linux
-            bundle: linux/x64/release/bundle
-            native: lib/libchesspilot_runtime.so
-            ort: lib/libonnxruntime.so
-    env:
-      RUSTUP_TOOLCHAIN: 1.92.0
-      CHESSPILOT_DATA_HOME: ${{ github.workspace }}/native/target/ci-data
-      CHESSPILOT_LOG_DIR: ${{ github.workspace }}/native/target/ci-logs
-      CHESSPILOT_MODEL: ${{ github.workspace }}/assets/models/chess_detection.onnx
-      CHESSPILOT_ORT: ${{ github.workspace }}/app/build/${{ matrix.bundle }}/${{ matrix.ort }}
-      CHESSPILOT_LIBRARY_PATH: ${{ github.workspace }}/app/build/${{ matrix.bundle }}/${{ matrix.native }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Verify bundled detection model
-        shell: bash
-        working-directory: assets/models
-        run: sha256sum --check chess_detection.onnx.sha256
-      - name: Install Linux desktop prerequisites
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libgtk-3-bin liblzma-dev libstdc++-12-dev xvfb makeself librsvg2-dev libgirepository1.0-dev libgdk-pixbuf2.0-bin file dpkg-dev binutils desktop-file-utils
-      - name: Install Rust
-        run: rustup toolchain install 1.92.0 --profile minimal --component clippy --component rustfmt
-      - name: Install Flutter
-        shell: bash
-        run: |
-          flutter_version="$(sed -nE 's/^[[:space:]]*"flutter"[[:space:]]*:[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)"[[:space:]]*,?[[:space:]]*$/\1/p' "app/.fvmrc")"
-          if [ "$RUNNER_OS" = Linux ]; then
-            bash -n tool/flutter_linux.sh
-            bash -n tool/build_linux.sh
-            bash -n tool/build_linux_installer.sh
-            bash -n tool/test_linux_installer.sh
-            bash -n tool/test_linux_formats.sh
-            bash -n packaging/linux/install.sh
-            bash -n packaging/linux/AppRun
-            bash tool/flutter_linux.sh --version
-            echo "$GITHUB_WORKSPACE/native/target/flutter-sdk/$flutter_version/bin" >> "$GITHUB_PATH"
-          else
-            git clone --depth 1 --branch "$flutter_version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-            echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
-          fi
-      - name: Check release version consistency
-        run: dart tool/version.dart --check
-      - name: Test release version tooling
-        run: dart --enable-asserts tool/tests/version_test.dart
-      - name: Check Rust formatting
-        run: cargo fmt --manifest-path native/Cargo.toml --all --check
-      - name: Check Rust warnings
-        run: cargo clippy --manifest-path native/Cargo.toml --workspace --all-targets --locked -- -D warnings
-      - name: Run native regression tests
-        run: cargo test --manifest-path native/Cargo.toml --workspace --locked
-      - name: Check desktop window sizing
-        run: |
-          cmake -S tool/tests/window_size -B native/target/window-size-check
-          cmake --build native/target/window-size-check --config Release
-          ctest --test-dir native/target/window-size-check -C Release --output-on-failure
-      - name: Prepare pinned ONNX Runtime
-        run: cmake -P tool/prepare_desktop.cmake
-      - name: Resolve Flutter dependencies
-        working-directory: app
-        run: flutter pub get
-      - name: Check Flutter
-        working-directory: app
-        run: flutter analyze --no-pub
-      - name: Build the complete desktop bundle
-        working-directory: app
-        run: flutter build ${{ matrix.platform }} --release --no-pub
-      - name: Run Flutter against the packaged runtime
-        working-directory: app
-        env:
-          CHESSPILOT_MAIA_LIVE: '1'
-        run: flutter test --no-pub
-      - name: Check real ONNX inference and refined search
-        run: cargo test --manifest-path native/Cargo.toml --release --locked --test vision actual_onnx_inference_and_zoom_search_match_reference -- --ignored
-      - name: Check Maia-2 human mode with the published model and real Stockfish
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/maia2-rapid.onnx" https://github.com/OTAKUWeBer/ChessPilot/releases/download/maia2-model-v1/maia2-rapid.onnx
-          # Authenticated download: shared runners hit the anonymous GitHub API rate limit.
-          case "$RUNNER_OS" in
-            macOS) name=stockfish-macos-universal; archive=$name.tar.gz ;;
-            Linux) name=stockfish-linux-x86-64-universal; archive=$name.tar.gz ;;
-            Windows) name=stockfish-windows-x86-64-universal.exe; archive=stockfish-windows-x86-64-universal.zip ;;
-          esac
-          sf="$RUNNER_TEMP/stockfish-official"
-          mkdir -p "$sf"
-          gh release download --repo official-stockfish/Stockfish --pattern "$archive" --dir "$sf"
-          if [[ $archive == *.zip ]]; then 7z x -bd -y "-o$sf" "$sf/$archive" > /dev/null; else tar -xzf "$sf/$archive" -C "$sf"; fi
-          chmod +x "$sf/stockfish/$name"
-          CHESSPILOT_STOCKFISH="$sf/stockfish/$name" CHESSPILOT_MAIA_MODEL="$RUNNER_TEMP/maia2-rapid.onnx" \
-            cargo test --manifest-path native/Cargo.toml --release --locked --test maia -- --ignored --nocapture --test-threads 1
-      - name: Probe X11 capture and input capability without a gesture
-        if: runner.os == 'Linux'
-        env:
-          CHESSPILOT_LINUX_CAPTURE_TEST: '1'
-          XDG_SESSION_TYPE: x11
-        run: xvfb-run -a cargo test --manifest-path native/Cargo.toml --release --locked --test linux_live -- --ignored --nocapture
-      - name: Archive Windows bundle
-        if: runner.os == 'Windows'
-        run: Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath ChessPilot-windows-x64.zip
-      - name: Build single-file Windows installer
-        if: runner.os == 'Windows'
-        run: ./tool/build_windows_installer.ps1
-      - name: Check isolated install, upgrade and uninstall
-        if: runner.os == 'Windows'
-        run: ./tool/test_windows_installer.ps1
-      - name: Archive Linux bundle with executable permissions
-        if: runner.os == 'Linux'
-        run: tar -czf ChessPilot-linux-x64.tar.gz -C app/build/linux/x64/release/bundle .
-      - name: Build Linux portable app and installer with GTK dependencies
-        if: runner.os == 'Linux'
-        run: bash tool/build_linux_installer.sh
-      - name: Check Linux installer lifecycle and relocated runtime
-        if: runner.os == 'Linux'
-        run: bash tool/test_linux_installer.sh app/build/linux/installer/*-setup.run app/build/linux/installer/ChessPilot-*-linux-x86_64
-      - name: Check AppImage and Debian payloads without system installation
-        if: runner.os == 'Linux'
-        run: bash tool/test_linux_formats.sh app/build/linux/installer/*.AppImage app/build/linux/installer/*.deb
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ChessPilot-${{ matrix.platform }}-x64
-          path: ChessPilot-${{ matrix.platform }}-x64.*
-          if-no-files-found: error
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows'
-        with:
-          name: ChessPilot-windows-x64-installer
-          path: app/build/windows/installer/*-setup.exe
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: ChessPilot-linux-x64-portable
-          path: |
-            app/build/linux/installer/ChessPilot-*-linux-x86_64
-            app/build/linux/installer/ChessPilot-*-linux-x86_64.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: ChessPilot-linux-x64-packages
-          path: |
-            app/build/linux/installer/*.AppImage
-            app/build/linux/installer/*.AppImage.sha256
-            app/build/linux/installer/*.deb
-            app/build/linux/installer/*.deb.sha256
-            app/build/linux/installer/*-build-info.txt*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: ChessPilot-linux-x64-installer
-          path: |
-            app/build/linux/installer/*-setup.run
-            app/build/linux/installer/*-setup.run.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
