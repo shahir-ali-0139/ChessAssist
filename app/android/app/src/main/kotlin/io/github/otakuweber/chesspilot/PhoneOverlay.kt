@@ -392,7 +392,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
             includeFontPadding = false
             ellipsize = TextUtils.TruncateAt.END
             setTypeface(null, Typeface.BOLD)
-            contentDescription = "Drag controls or tap to open ChessPilot"
+            contentDescription = "Drag controls or tap to open ChessAssist"
         }
         identity = metadata
         draggable(metadata) { openApp() }
@@ -499,7 +499,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
                 imageTintList = null
                 setPadding(dp(2), dp(2), dp(2), dp(2))
             }
-            contentDescription = if (active) "Stop ChessPilot" else "Expand ChessPilot controls"
+            contentDescription = if (active) "Stop ChessAssist" else "Expand ChessAssist controls"
             val fill = when {
                 active -> Color.rgb(170, 44, 42)
                 hasError -> Color.rgb(110, 56, 48)

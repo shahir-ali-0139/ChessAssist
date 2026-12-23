@@ -6,8 +6,8 @@ ChessPilot uses a single unified GitHub Actions workflow ([`.github/workflows/an
 
 | Event | What happens |
 | --- | --- |
-| Push to `main` or `master` | Builds the single universal APK, runs Rust + Flutter + Android tests, verifies signature/metadata, and automatically updates/overrides the rolling **`latest`** GitHub Release (`ChessPilot-latest.apk`). |
-| Push a version tag (`v*`, e.g. `v3.4.1`) | Builds, tests, generates `SHA256SUMS.txt`, `build-info.txt`, and release notes, and creates/updates the versioned GitHub Release (`ChessPilot-v3.4.1.apk`). |
+| Push to `main` or `master` | Builds the single universal APK, runs Rust + Flutter + Android tests, verifies signature/metadata, and automatically updates/overrides the rolling **`latest`** GitHub Release (`ChessAssist-latest.apk`). |
+| Push a version tag (`v*`, e.g. `v3.4.1`) | Builds, tests, generates `SHA256SUMS.txt`, `build-info.txt`, and release notes, and creates/updates the versioned GitHub Release (`ChessAssist-v3.4.1.apk`). |
 | Manual dispatch | **Actions → Android APK Release → Run workflow**. Defaults to publishing/updating the **`latest`** release (or specify `release_tag`). |
 
 Duplicate releases for an existing tag are skipped automatically.

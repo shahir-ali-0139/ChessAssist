@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="touch_service">ChessPilot touch control</string>
-    <string name="touch_description">Plays the move chosen by ChessPilot on the board you share using automatic START and STOP controls and tap-to-move (Click mode). Enable this only when you want ChessPilot to tap pieces in permitted practice or bot games. ChessPilot does not read accessibility window content.</string>
+    <string name="touch_service">ChessAssist touch control</string>
+    <string name="touch_description">Plays the move chosen by ChessAssist on the board you share using automatic START and STOP controls and tap-to-move (Click mode). Enable this only when you want ChessAssist to tap pieces in permitted practice or bot games. ChessAssist does not read accessibility window content.</string>
 </resources>

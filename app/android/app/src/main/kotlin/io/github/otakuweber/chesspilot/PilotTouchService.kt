@@ -127,7 +127,7 @@ class PilotTouchService : AccessibilityService() {
         if (current === this) {
             current = null
             PlatformBridge.inputConnected(false)
-            PilotRuntime.stopCapture("Touch control is off. Enable ChessPilot in Android Accessibility, then share your display again.")
+            PilotRuntime.stopCapture("Touch control is off. Enable ChessAssist in Android Accessibility, then share your display again.")
         }
         super.onDestroy()
     }

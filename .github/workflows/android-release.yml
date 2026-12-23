@@ -214,21 +214,21 @@ jobs:
 
           # Copy the single universal APK compatible with all supported Android devices and ABIs.
           test -f "$src/ChessPilot-$V-android-universal.apk" || { echo "::error::Universal release APK missing"; exit 1; }
-          cp "$src/ChessPilot-$V-android-universal.apk" "$out/ChessPilot-$LABEL.apk"
+          cp "$src/ChessPilot-$V-android-universal.apk" "$out/ChessAssist-$LABEL.apk"
 
           # Inspect APK metadata and signature.
           bt="$ANDROID_HOME/build-tools/36.0.0"
-          apk_info="$("$bt/aapt" dump badging "$out/ChessPilot-$LABEL.apk" | grep '^package:')"
+          apk_info="$("$bt/aapt" dump badging "$out/ChessAssist-$LABEL.apk" | grep '^package:')"
           echo "$apk_info"
-          "$bt/apksigner" verify --verbose "$out/ChessPilot-$LABEL.apk" > /dev/null
-          cert_digest="$("$bt/apksigner" verify --print-certs "$out/ChessPilot-$LABEL.apk" | sed -nE 's/^Signer #1 certificate SHA-256 digest: //p')"
+          "$bt/apksigner" verify --verbose "$out/ChessAssist-$LABEL.apk" > /dev/null
+          cert_digest="$("$bt/apksigner" verify --print-certs "$out/ChessAssist-$LABEL.apk" | sed -nE 's/^Signer #1 certificate SHA-256 digest: //p')"
 
           # Generate SHA256 checksums.
           (cd "$out" && sha256sum *.apk > SHA256SUMS.txt)
 
           # Generate build-info.txt.
           cat > "$out/build-info.txt" <<EOF
-          App: ChessPilot Android (Simplified Auto Mode, Stockfish-only, Universal)
+          App: ChessAssist Android (Simplified Auto Mode, Stockfish-only, Universal)
           Version: $V ($CODE)
           Label: $LABEL
           Commit: $GITHUB_SHA
@@ -255,7 +255,7 @@ jobs:
           fi
 
           cat > "$out/RELEASE_NOTES.md" <<EOF
-          ## ChessPilot Android $LABEL
+          ## ChessAssist Android $LABEL
 
           - **Version:** \`$V\` (build \`$CODE\`)
           - **Build Date:** ${{ steps.meta.outputs.build_date }}
@@ -275,9 +275,9 @@ jobs:
           $changes
 
           ### Installation
-          1. Download \`ChessPilot-$LABEL.apk\` (works on all supported Android devices).
+          1. Download \`ChessAssist-$LABEL.apk\` (works on all supported Android devices).
           2. Install the APK on your device.
-          3. Enable **ChessPilot touch control** in Android Settings → Accessibility.
+          3. Enable **ChessAssist touch control** in Android Settings → Accessibility.
              *(If Android shows "Restricted setting", open App Info → ⋮ → Allow restricted settings.)*
           4. Grant **Floating overlay** permission and start **Screen sharing** for your board.
 
@@ -296,7 +296,7 @@ jobs:
       - name: Upload APK build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ChessPilot-Android-APK-${{ steps.meta.outputs.version_name }}-b${{ steps.meta.outputs.version_code }}
+          name: ChessAssist-Android-APK-${{ steps.meta.outputs.version_name }}-b${{ steps.meta.outputs.version_code }}
           path: release-assets/*
           if-no-files-found: error
           compression-level: 0
@@ -318,15 +318,15 @@ jobs:
 
           if [[ "$IS_ROLLING" == "true" ]]; then
             # Always move the rolling "latest" tag to the newest successful commit.
-            git tag -fa "$TAG" -m "ChessPilot Android $VERSION_NAME (build $VERSION_CODE)"
+            git tag -fa "$TAG" -m "ChessAssist Android $VERSION_NAME (build $VERSION_CODE)"
             git push origin "refs/tags/$TAG" --force
-            title="ChessPilot Android Latest (v$VERSION_NAME · build $VERSION_CODE)"
+            title="ChessAssist Android Latest (v$VERSION_NAME · build $VERSION_CODE)"
           else
             if ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then
-              git tag -a "$TAG" -m "ChessPilot Android $TAG"
+              git tag -a "$TAG" -m "ChessAssist Android $TAG"
               git push origin "refs/tags/$TAG"
             fi
-            title="ChessPilot Android $TAG"
+            title="ChessAssist Android $TAG"
           fi
 
           if gh release view "$TAG" > /dev/null 2>&1; then

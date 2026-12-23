@@ -34,7 +34,7 @@ object PilotRuntime {
     }
 
     @Synchronized fun connect(context: Context): String {
-        check(!closing) { "ChessPilot is stopping. Open it again in a moment." }
+        check(!closing) { "ChessAssist is stopping. Open it again in a moment." }
         if (session == null) {
             Log.i(TAG, "Initializing native ChessPilot runtime")
             // App-private storage is provided explicitly; Android has no desktop HOME/XDG root.
@@ -99,7 +99,7 @@ object PilotRuntime {
         return reply.getJSONObject("result")
     }
     @Synchronized fun command(name: String, values: JSONObject = JSONObject()): JSONObject {
-        val id = checkNotNull(session) { "Open ChessPilot before starting automation" }
+        val id = checkNotNull(session) { "Open ChessAssist before starting automation" }
         values.put("command", name).put("session", id)
         val result = envelope(values)
         result.optJSONObject("state")?.let { updateFromState(it) }
@@ -131,7 +131,7 @@ object PilotRuntime {
         if (closing) { done(null); return }
         closing = true
         val id = session
-        stopCapture("ChessPilot stopped")
+        stopCapture("ChessAssist stopped")
         session = null
         context.stopService(android.content.Intent(context, ProjectionService::class.java))
         Thread({
@@ -143,7 +143,7 @@ object PilotRuntime {
             closing = false
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 if (error != null) {
-                    platformError = "Could not stop ChessPilot: ${error.message}"
+                    platformError = "Could not stop ChessAssist: ${error.message}"
                     done(platformError)
                 } else {
                     done(null)

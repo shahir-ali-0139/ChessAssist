@@ -235,7 +235,7 @@ void main() {
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(ChessPilotApp(controller: controller));
-    expect(find.text('ChessPilot'), findsOneWidget);
+    expect(find.text('ChessAssist'), findsOneWidget);
     expect(find.text('System Status'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -38,12 +38,12 @@ class MainActivity : FlutterActivity() {
                         val details=reply.getJSONObject("result")
                         val folder=java.io.File(cacheDir,"diagnostics").apply{mkdirs()}
                         val file=java.io.File(folder,"chesspilot-diagnostics.txt")
-                        file.writeText("ChessPilot diagnostics\n${details.getJSONObject("system").toString(2)}\nFile logging: ${details.optString("write_error")}\nDropped file records: ${details.optLong("dropped_records")}\n\n${details.optString("tail")}")
+                        file.writeText("ChessAssist diagnostics\n${details.getJSONObject("system").toString(2)}\nFile logging: ${details.optString("write_error")}\nDropped file records: ${details.optLong("dropped_records")}\n\n${details.optString("tail")}")
                         val uri=androidx.core.content.FileProvider.getUriForFile(this,"$packageName.diagnostics",file)
                         val send=Intent(Intent.ACTION_SEND).setType("text/plain")
                             .putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        send.clipData=android.content.ClipData.newRawUri("ChessPilot recent logs",uri)
-                        startActivity(Intent.createChooser(send,"Share recent ChessPilot logs"))
+                        send.clipData=android.content.ClipData.newRawUri("ChessAssist recent logs",uri)
+                        startActivity(Intent.createChooser(send,"Share recent ChessAssist logs"))
                         result.success(null)
                     }
                     "updateDevice" -> result.success(updateDevice())
@@ -105,7 +105,7 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "startCapture" -> {
-                        check(PilotTouchService.current != null) { "Enable ChessPilot touch control in Accessibility first" }
+                        check(PilotTouchService.current != null) { "Enable ChessAssist touch control in Accessibility first" }
                         check(!consentPending && PilotRuntime.captureEpoch == 0L) { "Capture is already starting or active" }
                         consentPending = true
                         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {

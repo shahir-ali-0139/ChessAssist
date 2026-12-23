@@ -20,7 +20,7 @@ class ChessPilotApp extends StatelessWidget {
   const ChessPilotApp({super.key, this.controller});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'ChessPilot',
+    title: 'ChessAssist',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       brightness: Brightness.dark,
@@ -119,7 +119,7 @@ class _PilotControlsState extends State<PilotControls> {
       children: [
         Expanded(
           child: Text(
-            'A new version of ChessPilot is ready.',
+            'A new version of ChessAssist is ready.',
             style: const TextStyle(fontSize: 13),
           ),
         ),
@@ -330,7 +330,7 @@ class _PilotControlsState extends State<PilotControls> {
           await controller.close();
           return AppExitResponse.exit;
         } catch (error, stack) {
-          controller.error = 'Cannot close ChessPilot: $error';
+          controller.error = 'Cannot close ChessAssist: $error';
           refresh();
           FlutterError.reportError(
             FlutterErrorDetails(
@@ -403,7 +403,7 @@ class _PilotControlsState extends State<PilotControls> {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
-              'ChessPilot',
+              'ChessAssist',
               style: TextStyle(
                 color: Color(0xff4caf50),
                 fontSize: 26,
@@ -434,7 +434,7 @@ class _PilotControlsState extends State<PilotControls> {
                 ),
                 content: Text(
                   controller.isAndroid
-                      ? 'Pawn color is permanently AUTO. ChessPilot automatically detects whether White or Black is at the bottom of your board and re-detects it for each new game.\n\nEnable touch control, grant floating overlay permission, and share your entire display.\n\nSwitch to your chessboard and expand the floating bubble for the single START / STOP toggle button:\n• START — detects board & color, analyzes with Stockfish, executes validated moves, and keeps tracking opponent replies until the match ends.\n• STOP — switches instantly from START while running; tap to cancel pending work, preserve game state, and switch back to START.'
+                      ? 'Pawn color is permanently AUTO. ChessAssist automatically detects whether White or Black is at the bottom of your board and re-detects it for each new game.\n\nEnable touch control, grant floating overlay permission, and share your entire display.\n\nSwitch to your chessboard and expand the floating bubble for the single START / STOP toggle button:\n• START — detects board & color, analyzes with Stockfish, executes validated moves, and keeps tracking opponent replies until the match ends.\n• STOP — switches instantly from START while running; tap to cancel pending work, preserve game state, and switch back to START.'
                       : 'Color screen\nF — find my color from the board (Auto)\nW / B — White / Black\nD / C — drag / click moves\n↑ / ↓ — screenshot delay\n\nWhile playing\nP — play next move\nA — Auto play on / off (start on your turn)\nK / Q — kingside / queenside castling\nEsc — stop and go back to the color screen\n\nAnywhere\n← / → — depth (Stockfish) or rating (Maia)\n\nWithout clicking ChessPilot first\n${Platform.isMacOS ? '⌥⇧P / ⌥⇧A / ⌥⇧S' : 'Alt+Shift+P / A / S'} — play next move / Auto on or off / stop${controller.hotkeyProblem == null ? '' : '\n\n${controller.hotkeyProblem}'}',
                 ),
                 actions: [
@@ -561,11 +561,11 @@ class _PilotControlsState extends State<PilotControls> {
         title: const Text('Touch control for chess moves'),
         content: const SingleChildScrollView(
           child: Text(
-            'ChessPilot uses Android Accessibility to tap chess pieces (Click mode) when you start automatic play. '
+            'ChessAssist uses Android Accessibility to tap chess pieces (Click mode) when you start automatic play. '
             'The touch service does not read accessibility window text.\n\n'
             'Screen sharing is a separate permission. Captured images are processed on your device. '
             'Stop pauses moves; Exit also ends screen sharing.\n\n'
-            'Continue to Android settings, then choose ChessPilot touch control. You can disable it there at any time.',
+            'Continue to Android settings, then choose ChessAssist touch control. You can disable it there at any time.',
           ),
         ),
         actions: [
@@ -788,7 +788,7 @@ class _PilotControlsState extends State<PilotControls> {
             const SizedBox(height: 6),
             Text(
               !touch
-                  ? 'Allow ChessPilot to tap chess pieces (Click mode) in permitted practice or bot games. Turn on ChessPilot touch control in Android Accessibility.'
+                  ? 'Allow ChessAssist to tap chess pieces (Click mode) in permitted practice or bot games. Turn on ChessAssist touch control in Android Accessibility.'
                   : ready
                   ? 'Switch to your board and use the floating START / STOP toggle button.'
                   : preparing
@@ -796,7 +796,7 @@ class _PilotControlsState extends State<PilotControls> {
                   : sharing
                   ? failure ??
                         'Capture is not ready. Restart sharing to reconnect your display.'
-                  : 'Share your entire display so ChessPilot can read the board. Allow notifications for visible START and STOP controls while sharing.',
+                  : 'Share your entire display so ChessAssist can read the board. Allow notifications for visible START and STOP controls while sharing.',
               style: const TextStyle(fontSize: 13, color: Colors.white70),
             ),
             const SizedBox(height: 10),
@@ -813,19 +813,19 @@ class _PilotControlsState extends State<PilotControls> {
                 ),
                 children: [
                   const Text(
-                    'If Android shows “Restricted setting”, open ChessPilot App info, tap the three-dot menu, '
+                    'If Android shows “Restricted setting”, open ChessAssist App info, tap the three-dot menu, '
                     'and choose Allow restricted settings if you trust this installation. '
-                    'If the menu is missing, open Settings → Apps → App management (or See all apps) → ChessPilot yourself. '
+                    'If the menu is missing, open Settings → Apps → App management (or See all apps) → ChessAssist yourself. '
                     'Some phones hide this menu when App info is opened from a shortcut. '
-                    'Then return to Accessibility and enable ChessPilot touch control.\n\n'
+                    'Then return to Accessibility and enable ChessAssist touch control.\n\n'
                     'The option varies by phone and may be unavailable on managed devices. '
-                    'ChessPilot cannot enable this permission for you.',
+                    'ChessAssist cannot enable this permission for you.',
                     style: TextStyle(fontSize: 13, color: Colors.white70),
                   ),
                   TextButton.icon(
                     onPressed: () => controller.platformAction('appInfo'),
                     icon: const Icon(Icons.info_outline),
-                    label: const Text('Open ChessPilot App info'),
+                    label: const Text('Open ChessAssist App info'),
                   ),
                 ],
               ),
@@ -1237,7 +1237,7 @@ class _PilotControlsState extends State<PilotControls> {
   Widget build(BuildContext context) => controller.state == null
       ? Scaffold(
           body: Center(
-            child: Text(controller.error ?? 'Starting ChessPilot...'),
+            child: Text(controller.error ?? 'Starting ChessAssist...'),
           ),
         )
       : CallbackShortcuts(
