@@ -52,6 +52,36 @@ base64 -w 0 release.keystore > keystore.b64
 - If any signing secret is missing, the workflow falls back cleanly to development signing, labels the build as **development-signed**, and marks any tag release as a **pre-release**.
 - Never commit `.jks`, `.keystore`, or `key.properties` files to Git (already excluded in `.gitignore`).
 
+After creating those 4 secrets on GitHub, replace the `Configure APK signing` step in `.github/workflows/android-release.yml` with:
+
+```yaml
+      - name: Configure APK signing
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEYSTORE_B64" && -n "$KEYSTORE_PASS" && -n "$KEY_ALIAS" && -n "$KEY_PASS" ]]; then
+            keystore_path="$RUNNER_TEMP/release.keystore"
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$keystore_path"
+            chmod 600 "$keystore_path"
+            cat > app/android/key.properties <<EOF
+          storeFile=$keystore_path
+          storePassword=$KEYSTORE_PASS
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASS
+          EOF
+            chmod 600 app/android/key.properties
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+```
+
 ## Automatic Version Management
 
 - Base semantic version is stored in `app/pubspec.yaml`.
