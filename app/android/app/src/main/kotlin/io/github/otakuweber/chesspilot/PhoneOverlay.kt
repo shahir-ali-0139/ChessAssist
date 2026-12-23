@@ -153,7 +153,17 @@ class PhoneOverlay(private val service: AccessibilityService) {
             point[0] + root.width + dp(2),
             point[1] + root.height + dp(2),
         )
-        if (current != epoch || bounds != lastBounds) {
+        if (current != epoch || lastBounds == null || bounds != lastBounds) {
+            val movedMeaningfully = lastBounds == null ||
+                current != epoch ||
+                kotlin.math.abs(bounds.left - lastBounds!!.left) > 2 ||
+                kotlin.math.abs(bounds.top - lastBounds!!.top) > 2 ||
+                kotlin.math.abs(bounds.right - lastBounds!!.right) > 2 ||
+                kotlin.math.abs(bounds.bottom - lastBounds!!.bottom) > 2
+            if (!movedMeaningfully) {
+                layoutPending = false
+                return
+            }
             try {
                 PlatformBridge.overlay(current, bounds.left, bounds.top, bounds.right, bounds.bottom, true)
             } catch (error: Exception) {
@@ -377,7 +387,9 @@ class PhoneOverlay(private val service: AccessibilityService) {
         val metadata = TextView(service).apply {
             textSize = 12f
             setTextColor(Color.rgb(220, 229, 223))
-            maxLines = if (largeText) 2 else 1
+            isSingleLine = true
+            maxLines = 1
+            includeFontPadding = false
             ellipsize = TextUtils.TruncateAt.END
             setTypeface(null, Typeface.BOLD)
             contentDescription = "Drag controls or tap to open ChessPilot"
@@ -387,20 +399,24 @@ class PhoneOverlay(private val service: AccessibilityService) {
         val status = TextView(service).apply {
             textSize = 11f
             setTextColor(Color.rgb(164, 186, 171))
+            isSingleLine = !largeText
             maxLines = if (largeText) 2 else 1
+            includeFontPadding = false
             ellipsize = TextUtils.TruncateAt.END
             contentDescription = "Drag controls or tap for status details"
         }
         title = status
         draggable(status) { openApp() }
+        // Fixed height prevents status text changes from shifting overlay bounds and
+        // bumping overlay_revision mid-move (which would cancel dispatch in Rust).
+        val headerHeight = dp(if (largeText) 54 else 42)
         val info = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(40)
             addView(metadata, LinearLayout.LayoutParams(-1, -2))
             addView(status, LinearLayout.LayoutParams(-1, -2))
         }
-        header.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(info, LinearLayout.LayoutParams(0, headerHeight, 1f))
         val collapse = Button(service).apply {
             text = "−"
             contentDescription = "Collapse floating controls"
@@ -574,7 +590,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
 
     companion object {
         private const val TAG = "ChessPilotOverlay"
-        private const val PANEL_WIDTH_DP = 192
+        private const val PANEL_WIDTH_DP = 198
         private const val BUBBLE_SIZE_DP = 50
         private val COLOR_START = Color.rgb(46, 125, 50)
         private val COLOR_STOP = Color.rgb(198, 40, 40)

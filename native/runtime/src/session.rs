@@ -66,10 +66,10 @@ pub fn adaptive_device_depth() -> u32 {
     let info = crate::cpu::detect();
     let dotprod = info.features.contains("dotprod");
     match (info.cores, dotprod) {
-        (8.., true) => 13,
-        (6.., _) | (4.., true) => 12,
-        (4.., false) => 11,
-        _ => 9,
+        (8.., true) => 11,
+        (6.., _) | (4.., true) => 10,
+        (4.., false) => 9,
+        _ => 8,
     }
 }
 
@@ -81,9 +81,9 @@ pub fn adaptive_depth_for_fen(base_depth: u32, fen: Option<&str>) -> u32 {
     };
     let pieces = placement.chars().filter(|c| c.is_ascii_alphabetic()).count();
     if pieces >= 24 {
-        base_depth.saturating_sub(1).clamp(9, 13)
+        base_depth.saturating_sub(1).clamp(8, 11)
     } else if pieces <= 10 {
-        base_depth.saturating_add(2).clamp(11, 16)
+        base_depth.saturating_add(2).clamp(10, 14)
     } else {
         base_depth
     }
@@ -983,7 +983,23 @@ impl Session {
                     let mut engine = lock(&session.engine);
                     let mut progress_error = None;
                     let check_depth = if cfg!(target_os = "android") { 10 } else { 12 };
+                    let candidate_expected = std::cell::RefCell::new(None::<String>);
+                    let dispatched_expected = std::cell::RefCell::new(None::<String>);
                     let mut progress = |event| {
+                        match &event {
+                            Progress::Candidate(analysis) => {
+                                *candidate_expected.borrow_mut() = analysis.updated_fen.clone();
+                            }
+                            Progress::Dispatching => {
+                                *dispatched_expected.borrow_mut() =
+                                    candidate_expected.borrow_mut().take();
+                            }
+                            Progress::Played(_) => {
+                                *candidate_expected.borrow_mut() = None;
+                                *dispatched_expected.borrow_mut() = None;
+                            }
+                            _ => {}
+                        }
                         let target = if human { check_depth } else { settings.depth };
                         if let Err(error) = session.progress(id, target, event) {
                             progress_error = Some(error);
@@ -1011,13 +1027,47 @@ impl Session {
                     };
                     let engine = &mut engine;
                     let result = if automatic && cfg!(target_os = "android") {
-                        // On Android, keep running automatically until the match actually ends
-                        // (checkmate/stalemate/no legal moves), the user taps STOP, or capture
-                        // permission is lost. Preserve confirmed turn state across transient
-                        // errors so we NEVER premove on the opponent's turn!
+                        // On Android:
+                        // 1. Keep running until checkmate/stalemate, STOP, or capture loss.
+                        // 2. Prevent premoves by tracking the dispatched expected FEN (opponent
+                        //    to move!) and verifying two identical settled frames before ever
+                        //    re-syncing an unknown board.
+                        // 3. Prevent infinite ANALYZING <-> VALIDATING loops by reconciling
+                        //    stale baselines after 2 consecutive mismatches and surfacing
+                        //    overlay-blocking errors directly.
                         let base_depth = adaptive_device_depth();
                         let mut active_settings = settings.clone();
                         let mut current_pos = position;
+                        let mut last_our_move_fen: Option<String> = None;
+                        let mut consecutive_mismatch: u32 = 0;
+
+                        // Wait for two identical frames before the very first move on START
+                        // so we don't fire while an opponent piece is mid-animation.
+                        if current_pos.is_none() {
+                            if let Ok(first) =
+                                controller::BoardSource::observe(&mut source, color, &session.cancelled)
+                            {
+                                let _ = input.wait(
+                                    std::time::Duration::from_millis(450),
+                                    &session.cancelled,
+                                );
+                                if let Ok(second) = controller::BoardSource::observe(
+                                    &mut source,
+                                    color,
+                                    &session.cancelled,
+                                ) {
+                                    let p1 = first.board.fen.split_whitespace().next();
+                                    let p2 = second.board.fen.split_whitespace().next();
+                                    if p1 != p2 {
+                                        let _ = input.wait(
+                                            std::time::Duration::from_millis(650),
+                                            &session.cancelled,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+
                         loop {
                             if session.cancelled.load(Ordering::Acquire)
                                 || session.generation.load(Ordering::Acquire) != id
@@ -1041,8 +1091,6 @@ impl Session {
                                 &session.cancelled,
                                 &mut progress,
                             );
-                            // Always sync from the latest confirmed position (preserves
-                            // opponent-to-move turn tracking to prevent premoves!).
                             let latest_known = known_position(&lock(&session.state));
                             match attempt {
                                 Ok(()) => break Ok(None),
@@ -1050,6 +1098,7 @@ impl Session {
                                     break Err(crate::controller::PlayError::Stopped);
                                 }
                                 Err(crate::controller::PlayError::OpponentToMove) => {
+                                    consecutive_mismatch = 0;
                                     current_pos = latest_known.or(current_pos);
                                     progress(Progress::Phase(
                                         crate::controller::WorkflowPhase::WaitingForOpponent,
@@ -1071,11 +1120,15 @@ impl Session {
                                     {
                                         break Err(crate::controller::PlayError::Stopped);
                                     }
-                                    let is_capture_dead = !lock(&session.state).capture_ready;
-                                    if is_capture_dead {
+                                    if !lock(&session.state).capture_ready {
                                         break Err(error);
                                     }
                                     let msg = error.to_string();
+                                    // Surface overlay-covering errors immediately instead of
+                                    // looping silently forever.
+                                    if msg.contains("Move floating controls") {
+                                        break Err(error);
+                                    }
                                     let retryable = match &error {
                                         crate::controller::PlayError::Detection(_)
                                         | crate::controller::PlayError::GeometryChanged
@@ -1096,17 +1149,178 @@ impl Session {
                                     if !retryable {
                                         break Err(error);
                                     }
+
+                                    // If a move was dispatched and verification failed/timed out,
+                                    // check whether our move (or move + opponent reply) actually
+                                    // landed BEFORE ever retrying — prevents BOTH premoves AND
+                                    // stuck loops!
+                                    let pending = dispatched_expected.borrow_mut().take();
+                                    if let Some(expected_fen) = pending {
+                                        last_our_move_fen = Some(expected_fen.clone());
+                                        let _ = input.wait(
+                                            std::time::Duration::from_millis(1000),
+                                            &session.cancelled,
+                                        );
+                                        if let Ok(live) = controller::BoardSource::observe(
+                                            &mut source,
+                                            color,
+                                            &session.cancelled,
+                                        ) {
+                                            let exp_p = expected_fen.split_whitespace().next();
+                                            let live_p = live.board.fen.split_whitespace().next();
+                                            if exp_p == live_p {
+                                                // Our move landed! Switch straight to waiting for opponent.
+                                                log::info!(
+                                                    target: "session",
+                                                    "Post-dispatch check confirmed our move landed; waiting for opponent"
+                                                );
+                                                let confirmed = KnownPosition {
+                                                    fen: expected_fen,
+                                                    geometry: live.board.geometry,
+                                                    source: live.source,
+                                                };
+                                                let _ = confirm(&mut lock(&session.state), confirmed.clone());
+                                                current_pos = Some(confirmed);
+                                                consecutive_mismatch = 0;
+                                                continue;
+                                            }
+                                            if let Ok(Some(after_reply)) =
+                                                controller::Analyzer::reconcile_reply(
+                                                    engine,
+                                                    &expected_fen,
+                                                    &live.board.fen,
+                                                    &session.cancelled,
+                                                )
+                                            {
+                                                log::info!(
+                                                    target: "session",
+                                                    "Post-dispatch check saw our move + legal opponent reply; continuing"
+                                                );
+                                                last_our_move_fen = None;
+                                                let confirmed = KnownPosition {
+                                                    fen: after_reply,
+                                                    geometry: live.board.geometry,
+                                                    source: live.source,
+                                                };
+                                                let _ = confirm(&mut lock(&session.state), confirmed.clone());
+                                                current_pos = Some(confirmed);
+                                                consecutive_mismatch = 0;
+                                                continue;
+                                            }
+                                        }
+                                    }
+
+                                    let is_mismatch = matches!(
+                                        error,
+                                        crate::controller::PlayError::PositionChanged
+                                            | crate::controller::PlayError::HistoryMismatch
+                                    );
+                                    if is_mismatch {
+                                        consecutive_mismatch += 1;
+                                    } else {
+                                        consecutive_mismatch = 0;
+                                    }
+
+                                    // Break stale-position ANALYZING <-> VALIDATING loops:
+                                    // after 2 consecutive mismatches, reconcile with the settled
+                                    // live board instead of spinning forever on an outdated FEN.
+                                    if consecutive_mismatch >= 2 {
+                                        consecutive_mismatch = 0;
+                                        progress(Progress::Phase(
+                                            crate::controller::WorkflowPhase::DetectingBoard,
+                                        ));
+                                        progress(Progress::Status("Re-syncing board..."));
+                                        if input
+                                            .wait(
+                                                std::time::Duration::from_millis(800),
+                                                &session.cancelled,
+                                            )
+                                            .is_err()
+                                        {
+                                            break Err(crate::controller::PlayError::Stopped);
+                                        }
+                                        if let (Ok(live1), Ok(())) = (
+                                            controller::BoardSource::observe(
+                                                &mut source,
+                                                color,
+                                                &session.cancelled,
+                                            ),
+                                            input
+                                                .wait(
+                                                    std::time::Duration::from_millis(700),
+                                                    &session.cancelled,
+                                                )
+                                                .map_err(|_| ()),
+                                        ) {
+                                            if let Ok(live2) = controller::BoardSource::observe(
+                                                &mut source,
+                                                color,
+                                                &session.cancelled,
+                                            ) {
+                                                let p1 = live1.board.fen.split_whitespace().next();
+                                                let p2 = live2.board.fen.split_whitespace().next();
+                                                if p1 == p2 {
+                                                    // Guard against premoving if live board still
+                                                    // matches our own last-dispatched move!
+                                                    if let Some(ref ours) = last_our_move_fen {
+                                                        if ours.split_whitespace().next() == p2 {
+                                                            let confirmed = KnownPosition {
+                                                                fen: ours.clone(),
+                                                                geometry: live2.board.geometry,
+                                                                source: live2.source,
+                                                            };
+                                                            let _ = confirm(
+                                                                &mut lock(&session.state),
+                                                                confirmed.clone(),
+                                                            );
+                                                            current_pos = Some(confirmed);
+                                                            continue;
+                                                        }
+                                                    }
+                                                    // Try reconciling as 1 legal opponent reply first.
+                                                    if let Some(ref prev) = current_pos {
+                                                        if let Ok(Some(replied)) =
+                                                            controller::Analyzer::reconcile_reply(
+                                                                engine,
+                                                                &prev.fen,
+                                                                &live2.board.fen,
+                                                                &session.cancelled,
+                                                            )
+                                                        {
+                                                            last_our_move_fen = None;
+                                                            let confirmed = KnownPosition {
+                                                                fen: replied,
+                                                                geometry: live2.board.geometry,
+                                                                source: live2.source,
+                                                            };
+                                                            let _ = confirm(
+                                                                &mut lock(&session.state),
+                                                                confirmed.clone(),
+                                                            );
+                                                            current_pos = Some(confirmed);
+                                                            continue;
+                                                        }
+                                                    }
+                                                    log::info!(
+                                                        target: "session",
+                                                        "Settled live board differs from stale baseline; re-syncing fresh"
+                                                    );
+                                                    current_pos = None;
+                                                    continue;
+                                                }
+                                            }
+                                        }
+                                        continue;
+                                    }
+
                                     let settle_ms = match error {
                                         crate::controller::PlayError::VerificationFailed
                                         | crate::controller::PlayError::Input(
                                             crate::desktop::input::InputError::Uncertain(_),
-                                        ) => 1500,
+                                        ) => 1200,
                                         crate::controller::PlayError::GeometryChanged => 600,
-                                        _ => 500,
+                                        _ => 400,
                                     };
-                                    // Preserve known turn state unless board geometry actually
-                                    // moved; wiping it lets play_position fire a premove on the
-                                    // opponent's turn.
                                     current_pos = if matches!(
                                         error,
                                         crate::controller::PlayError::GeometryChanged
@@ -1117,7 +1331,7 @@ impl Session {
                                     };
                                     log::warn!(
                                         target: "session",
-                                        "Transient mid-match issue ({msg}); re-syncing in {settle_ms}ms (preserving turn state)"
+                                        "Transient mid-match issue ({msg}); re-syncing in {settle_ms}ms"
                                     );
                                     progress(Progress::Phase(
                                         crate::controller::WorkflowPhase::DetectingBoard,
@@ -1780,39 +1994,39 @@ mod tests {
     }
     #[test]
     fn adaptive_depth_balances_opening_middlegame_and_endgame() {
-        assert_eq!(adaptive_depth_for_fen(12, None), 12);
+        assert_eq!(adaptive_depth_for_fen(10, None), 10);
         // Opening (32 pieces): slightly faster.
         assert_eq!(
             adaptive_depth_for_fen(
-                12,
-                Some("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
-            ),
-            11
-        );
-        // Middlegame (18 pieces): full base depth.
-        assert_eq!(
-            adaptive_depth_for_fen(
-                12,
-                Some("r2q1rk1/pp3p2/2n5/3p4/3P4/2N5/PP3P2/R2Q1RK1 w - - 0 1")
-            ),
-            12
-        );
-        // Endgame (4 pieces): deeper and still fast.
-        assert_eq!(
-            adaptive_depth_for_fen(12, Some("4k3/8/8/4R3/8/8/4P3/4K3 w - - 0 1")),
-            14
-        );
-        // Bounds respected on low-end and high-end base depths.
-        assert_eq!(
-            adaptive_depth_for_fen(
-                9,
+                10,
                 Some("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
             ),
             9
         );
+        // Middlegame (18 pieces): full base depth.
         assert_eq!(
-            adaptive_depth_for_fen(15, Some("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")),
-            16
+            adaptive_depth_for_fen(
+                10,
+                Some("r2q1rk1/pp3p2/2n5/3p4/3P4/2N5/PP3P2/R2Q1RK1 w - - 0 1")
+            ),
+            10
+        );
+        // Endgame (4 pieces): deeper and still fast.
+        assert_eq!(
+            adaptive_depth_for_fen(10, Some("4k3/8/8/4R3/8/8/4P3/4K3 w - - 0 1")),
+            12
+        );
+        // Bounds respected on low-end and high-end base depths.
+        assert_eq!(
+            adaptive_depth_for_fen(
+                8,
+                Some("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+            ),
+            8
+        );
+        assert_eq!(
+            adaptive_depth_for_fen(13, Some("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")),
+            14
         );
     }
     #[test]
