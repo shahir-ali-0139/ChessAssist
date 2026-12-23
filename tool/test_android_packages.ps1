@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$Directory,
-    [Parameter(Mandatory=$true)][string]$AndroidSdk
+    [Parameter(Mandatory=$true)][string]$AndroidSdk,
+    [switch]$UniversalOnly
 )
 $ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -9,11 +10,15 @@ $versionMatch = [regex]::Match($versionText, '(?m)^version:\s*([0-9]+\.[0-9]+\.[
 if (-not $versionMatch.Success) { throw 'Invalid pubspec release version' }
 $version = $versionMatch.Groups[1].Value
 $build = $versionMatch.Groups[2].Value
-$expected = [ordered]@{
-    armv7 = @('armeabi-v7a')
-    arm64 = @('arm64-v8a')
-    x86_64 = @('x86_64')
-    universal = @('armeabi-v7a','arm64-v8a','x86_64')
+$expected = if ($UniversalOnly) {
+    [ordered]@{ universal = @('armeabi-v7a','arm64-v8a','x86_64') }
+} else {
+    [ordered]@{
+        armv7 = @('armeabi-v7a')
+        arm64 = @('arm64-v8a')
+        x86_64 = @('x86_64')
+        universal = @('armeabi-v7a','arm64-v8a','x86_64')
+    }
 }
 $machines = @{ 'armeabi-v7a' = 40; 'arm64-v8a' = 183; 'x86_64' = 62 }
 $modelHash = ((Get-Content "$repo/assets/models/chess_detection.onnx.sha256" -Raw).Trim() -split '\s+')[0]

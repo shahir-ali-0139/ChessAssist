@@ -525,6 +525,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
         state.optString("game_result") == "stalemate" -> "Draw · stalemate"
         !state.isNull("game_result") -> "Game over"
         state.optString("status") == "Stopping..." -> "Stopping…"
+        state.optString("status").startsWith("Re-syncing") -> "Re-syncing board…"
         workflow == "INITIALIZING" -> "Initializing…"
         workflow == "DETECTING_BOARD" -> "Detecting board…"
         workflow == "DETECTING_COLOR" -> "Detecting color…"

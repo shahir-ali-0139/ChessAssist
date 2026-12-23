@@ -104,10 +104,14 @@ class PilotTouchService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onConfigurationChanged(configuration: android.content.res.Configuration) {
         super.onConfigurationChanged(configuration)
-        android.util.Log.i("ChessPilotTouch", "Configuration changed; stopping active moves and refreshing overlay")
-        if (PilotRuntime.captureEpoch != 0L) PilotRuntime.command("stop")
-        overlay?.close()
-        overlay = null
+        if (!ProjectionService.geometryIsCurrent()) {
+            android.util.Log.i("ChessPilotTouch", "Display geometry changed; pausing and refreshing overlay")
+            if (PilotRuntime.captureEpoch != 0L) PilotRuntime.command("stop")
+            overlay?.close()
+            overlay = null
+        } else {
+            android.util.Log.i("ChessPilotTouch", "Ignoring non-geometry configuration change during active match")
+        }
     }
     override fun onInterrupt() { PilotRuntime.stopCapture("Accessibility service interrupted") }
     override fun onDestroy() {

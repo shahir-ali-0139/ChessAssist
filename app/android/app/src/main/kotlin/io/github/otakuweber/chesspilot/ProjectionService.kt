@@ -187,7 +187,7 @@ class ProjectionService : Service() {
             return
         }
         val now = System.nanoTime()
-        if (now - lastFrame < 100_000_000) return
+        if (!PilotRuntime.pendingFrameRefresh && now - lastFrame < 100_000_000) return
         lastFrame = now
         check(geometryMatches()) { "Display geometry changed" }
         check(image.cropRect.left == 0 && image.cropRect.top == 0 &&

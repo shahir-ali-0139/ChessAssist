@@ -873,16 +873,66 @@ impl Session {
                         capture,
                         reader: vision.as_mut().ok_or("Board detector is unavailable")?,
                     };
-                    // With Auto, every run looks again: a new game may have started
-                    // without New game, with the player on the other side.
+                    // On Android, keep trying to detect the board/color if a transient frame
+                    // glitch occurs before the first move; only stop on STOP, rotated board,
+                    // or genuine capture loss.
                     let (color, position) = match (color, auto_color) {
                         (Some(color), false) => (color, position),
                         (None, false) => return Err("Choose your color first".into()),
-                        (current, true) => match session.find_color(id, &mut source, current)? {
-                            Some(found) if Some(found) == current => (found, position),
-                            Some(found) => (found, None),
-                            None => return Ok(()),
-                        },
+                        (current, true) => {
+                            if cfg!(target_os = "android") && automatic {
+                                loop {
+                                    if session.cancelled.load(Ordering::Acquire)
+                                        || session.generation.load(Ordering::Acquire) != id
+                                    {
+                                        return Ok(());
+                                    }
+                                    match session.find_color(id, &mut source, current) {
+                                        Ok(Some(found)) if Some(found) == current => {
+                                            break (found, position);
+                                        }
+                                        Ok(Some(found)) => break (found, None),
+                                        Ok(None) => return Ok(()),
+                                        Err(err) if err.contains("rotated") || err.contains("game is over") => {
+                                            return Err(err);
+                                        }
+                                        Err(err) => {
+                                            log::warn!(
+                                                target: "game",
+                                                "Initial color/board detection retrying: {err}"
+                                            );
+                                            let _ = session.progress(
+                                                id,
+                                                settings.depth,
+                                                Progress::Phase(
+                                                    crate::controller::WorkflowPhase::DetectingBoard,
+                                                ),
+                                            );
+                                            let _ = session.progress(
+                                                id,
+                                                settings.depth,
+                                                Progress::Status("Re-syncing board..."),
+                                            );
+                                            if input
+                                                .wait(
+                                                    std::time::Duration::from_millis(500),
+                                                    &session.cancelled,
+                                                )
+                                                .is_err()
+                                            {
+                                                return Ok(());
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                match session.find_color(id, &mut source, current)? {
+                                    Some(found) if Some(found) == current => (found, position),
+                                    Some(found) => (found, None),
+                                    None => return Ok(()),
+                                }
+                            }
+                        }
                     };
                     let mut engine = lock(&session.engine);
                     let mut progress_error = None;
@@ -914,7 +964,113 @@ impl Session {
                         crate::human::Player::Stockfish(engine)
                     };
                     let engine = &mut engine;
-                    let result = if automatic {
+                    let result = if automatic && cfg!(target_os = "android") {
+                        // On Android, keep running automatically until the match actually ends
+                        // (checkmate/stalemate/no legal moves), the user taps STOP, or capture
+                        // permission is lost. Transient detection/animation/verification errors
+                        // re-sync the live board instead of stopping mid-match.
+                        let mut current_pos = position;
+                        loop {
+                            if session.cancelled.load(Ordering::Acquire)
+                                || session.generation.load(Ordering::Acquire) != id
+                            {
+                                break Err(crate::controller::PlayError::Stopped);
+                            }
+                            let attempt = controller::auto_play(
+                                &mut source,
+                                &mut input,
+                                engine,
+                                controller::AutoRequest {
+                                    settings: &settings,
+                                    color,
+                                    position: current_pos.clone(),
+                                },
+                                &session.cancelled,
+                                &mut progress,
+                            );
+                            match attempt {
+                                Ok(()) => break Ok(None),
+                                Err(crate::controller::PlayError::Stopped) => {
+                                    break Err(crate::controller::PlayError::Stopped);
+                                }
+                                Err(crate::controller::PlayError::OpponentToMove) => {
+                                    progress(Progress::Phase(
+                                        crate::controller::WorkflowPhase::WaitingForOpponent,
+                                    ));
+                                    progress(Progress::Status("Waiting for opponent..."));
+                                    if input
+                                        .wait(
+                                            std::time::Duration::from_millis(300),
+                                            &session.cancelled,
+                                        )
+                                        .is_err()
+                                    {
+                                        break Err(crate::controller::PlayError::Stopped);
+                                    }
+                                }
+                                Err(error) => {
+                                    // Stop immediately if capture itself was lost/revoked.
+                                    if session.cancelled.load(Ordering::Acquire)
+                                        || session.generation.load(Ordering::Acquire) != id
+                                    {
+                                        break Err(crate::controller::PlayError::Stopped);
+                                    }
+                                    let is_capture_dead = !lock(&session.state).capture_ready;
+                                    if is_capture_dead {
+                                        break Err(error);
+                                    }
+                                    // Only stop on genuinely fatal engine errors; misread
+                                    // positions during animations retry automatically.
+                                    let msg = error.to_string();
+                                    let retryable = match &error {
+                                        crate::controller::PlayError::Detection(_)
+                                        | crate::controller::PlayError::GeometryChanged
+                                        | crate::controller::PlayError::PositionChanged
+                                        | crate::controller::PlayError::StaleCapture
+                                        | crate::controller::PlayError::VerificationFailed
+                                        | crate::controller::PlayError::HistoryMismatch
+                                        | crate::controller::PlayError::Input(_) => true,
+                                        crate::controller::PlayError::Engine(e) => {
+                                            e.contains("Unsupported position")
+                                                || e.contains("King can be captured")
+                                                || e.contains("Invalid FEN")
+                                                || e.contains("Expected one king")
+                                                || e.contains("Best move and updated position disagree")
+                                        }
+                                        _ => false,
+                                    };
+                                    if !retryable {
+                                        break Err(error);
+                                    }
+                                    let settle_ms = match error {
+                                        crate::controller::PlayError::VerificationFailed
+                                        | crate::controller::PlayError::Input(
+                                            crate::desktop::input::InputError::Uncertain(_),
+                                        ) => 1200,
+                                        _ => 450,
+                                    };
+                                    log::warn!(
+                                        target: "session",
+                                        "Transient mid-match issue ({msg}); re-syncing in {settle_ms}ms so match continues"
+                                    );
+                                    current_pos = None;
+                                    progress(Progress::Phase(
+                                        crate::controller::WorkflowPhase::DetectingBoard,
+                                    ));
+                                    progress(Progress::Status("Re-syncing board..."));
+                                    if input
+                                        .wait(
+                                            std::time::Duration::from_millis(settle_ms),
+                                            &session.cancelled,
+                                        )
+                                        .is_err()
+                                    {
+                                        break Err(crate::controller::PlayError::Stopped);
+                                    }
+                                }
+                            }
+                        }
+                    } else if automatic {
                         controller::auto_play(
                             &mut source,
                             &mut input,

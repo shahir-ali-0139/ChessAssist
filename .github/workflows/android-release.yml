@@ -23,10 +23,6 @@ on:
         description: Optional tag name (e.g. v3.4.1). Defaults to v<pubspec-version>.
         type: string
         default: ''
-      include_debug:
-        description: Also build and upload the debug arm64 APK
-        type: boolean
-        default: true
 
 permissions:
   contents: write
@@ -190,15 +186,15 @@ jobs:
           flutter analyze --no-pub
           flutter test --no-pub test/android_ui_test.dart test/update_check_test.dart
 
-      - name: Build and verify Android APKs
+      - name: Build and verify single universal Android APK
         shell: pwsh
         run: |
-          $buildParams = @{ AndroidSdk = $env:ANDROID_HOME }
+          $buildParams = @{
+            AndroidSdk = $env:ANDROID_HOME
+            UniversalOnly = $true
+          }
           if ('${{ steps.signing.outputs.signed }}' -ne 'true') {
             $buildParams['AllowDevelopmentSigning'] = $true
-          }
-          if ('${{ github.event_name }}' -ne 'workflow_dispatch' -or '${{ inputs.include_debug }}' -eq 'true') {
-            $buildParams['IncludeDebug'] = $true
           }
           & ./tool/build_android.ps1 @buildParams
 
@@ -221,30 +217,23 @@ jobs:
           rm -rf "$out"
           mkdir -p "$out"
 
-          # Verify universal release APK exists and copy with versioned release names.
+          # Copy the single universal APK compatible with all supported Android devices and ABIs.
           test -f "$src/ChessPilot-$V-android-universal.apk" || { echo "::error::Universal release APK missing"; exit 1; }
-          cp "$src/ChessPilot-$V-android-universal.apk" "$out/ChessPilot-$LABEL-release.apk"
-          cp "$src/ChessPilot-$V-android-arm64.apk" "$out/ChessPilot-$LABEL-arm64.apk"
-          cp "$src/ChessPilot-$V-android-armv7.apk" "$out/ChessPilot-$LABEL-armv7.apk"
-          cp "$src/ChessPilot-$V-android-x86_64.apk" "$out/ChessPilot-$LABEL-x86_64.apk"
-
-          if [[ -f "$src/ChessPilot-$V-android-debug-arm64.apk" ]]; then
-            cp "$src/ChessPilot-$V-android-debug-arm64.apk" "$out/ChessPilot-$LABEL-debug-arm64.apk"
-          fi
+          cp "$src/ChessPilot-$V-android-universal.apk" "$out/ChessPilot-$LABEL.apk"
 
           # Inspect APK metadata and signature.
           bt="$ANDROID_HOME/build-tools/36.0.0"
-          apk_info="$("$bt/aapt" dump badging "$out/ChessPilot-$LABEL-release.apk" | grep '^package:')"
+          apk_info="$("$bt/aapt" dump badging "$out/ChessPilot-$LABEL.apk" | grep '^package:')"
           echo "$apk_info"
-          "$bt/apksigner" verify --verbose "$out/ChessPilot-$LABEL-release.apk" > /dev/null
-          cert_digest="$("$bt/apksigner" verify --print-certs "$out/ChessPilot-$LABEL-release.apk" | sed -nE 's/^Signer #1 certificate SHA-256 digest: //p')"
+          "$bt/apksigner" verify --verbose "$out/ChessPilot-$LABEL.apk" > /dev/null
+          cert_digest="$("$bt/apksigner" verify --print-certs "$out/ChessPilot-$LABEL.apk" | sed -nE 's/^Signer #1 certificate SHA-256 digest: //p')"
 
           # Generate SHA256 checksums.
           (cd "$out" && sha256sum *.apk > SHA256SUMS.txt)
 
           # Generate build-info.txt.
           cat > "$out/build-info.txt" <<EOF
-          App: ChessPilot Android (Simplified Auto Mode, Stockfish-only)
+          App: ChessPilot Android (Simplified Auto Mode, Stockfish-only, Universal)
           Version: $V ($CODE)
           Label: $LABEL
           Commit: $GITHUB_SHA
@@ -253,6 +242,7 @@ jobs:
           Workflow Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
           Signed with publisher keystore: $SIGNED
           Signer SHA-256: $cert_digest
+          Included ABIs: arm64-v8a, armeabi-v7a, x86_64
           Package Info: $apk_info
           EOF
 
@@ -276,20 +266,20 @@ jobs:
           - **Build Date:** ${{ steps.meta.outputs.build_date }}
           - **Commit:** \`${{ steps.meta.outputs.short_sha }}\`
           - **Signing:** $signing_note
-          - **Supported Android Versions:** Android 7.0+ (API 24–36; Android 10+ recommended)
+          - **Supported Devices:** Single universal APK (\`arm64-v8a\`, \`armeabi-v7a\`, \`x86_64\`) — Android 7.0+ (API 24–36; Android 10+ recommended)
 
           ### Key Features
+          - **Auto-play until match end** — automatically recovers from transient animations, misreads, and non-geometry config changes; stops cleanly only on checkmate/stalemate, \`STOP\`, or capture loss.
           - **Permanent AUTO pawn-color detection** — automatically detects White/Black at the bottom and re-detects for each new game.
           - **Two-button floating overlay** — compact dark Material \`START\` and \`STOP\` controls only.
           - **Stockfish-only engine** — bundled Stockfish 19 (ARM64 dotprod/baseline, ARMv7, x86_64).
           - **Explicit workflow state machine** — \`IDLE → INITIALIZING → DETECTING_BOARD → DETECTING_COLOR → READY → ANALYZING → VALIDATING_MOVE → EXECUTING_MOVE → WAITING_FOR_OPPONENT\`, with instant \`STOP → IDLE\`.
-          - **APK-only distribution** — universal, \`arm64\`, \`armv7\`, and \`x86_64\` APKs.
 
           ### Changes
           $changes
 
           ### Installation
-          1. Download \`ChessPilot-$LABEL-arm64.apk\` (most modern Android phones) or \`ChessPilot-$LABEL-release.apk\` (universal).
+          1. Download \`ChessPilot-$LABEL.apk\` (works on all supported Android devices).
           2. Install the APK on your device.
           3. Enable **ChessPilot touch control** in Android Settings → Accessibility.
              *(If Android shows "Restricted setting", open App Info → ⋮ → Allow restricted settings.)*

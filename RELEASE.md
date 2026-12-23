@@ -19,12 +19,8 @@ git tag v3.4.1
 git push origin v3.4.1
 ```
 
-GitHub Actions automatically uploads:
-- `ChessPilot-v3.4.1-release.apk` (universal APK)
-- `ChessPilot-v3.4.1-arm64.apk` (recommended for modern phones)
-- `ChessPilot-v3.4.1-armv7.apk` (32-bit ARM)
-- `ChessPilot-v3.4.1-x86_64.apk` (emulators / x86-64 devices)
-- `ChessPilot-v3.4.1-debug-arm64.apk` (optional debug build)
+GitHub Actions automatically uploads a single universal APK compatible with all supported Android devices (`arm64-v8a`, `armeabi-v7a`, `x86_64`):
+- `ChessPilot-v3.4.1.apk`
 - `SHA256SUMS.txt`
 - `build-info.txt`
 
