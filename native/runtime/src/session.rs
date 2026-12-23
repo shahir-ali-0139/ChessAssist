@@ -61,11 +61,43 @@ struct State {
     human_path: Option<PathBuf>,
     workflow_state: WorkflowPhase,
 }
+/// Computes an accuracy-vs-speed balanced Stockfish depth for this device.
+pub fn adaptive_device_depth() -> u32 {
+    let info = crate::cpu::detect();
+    let dotprod = info.features.contains("dotprod");
+    match (info.cores, dotprod) {
+        (8.., true) => 13,
+        (6.., _) | (4.., true) => 12,
+        (4.., false) => 11,
+        _ => 9,
+    }
+}
+
+/// Adjusts depth dynamically by game phase: slightly faster in crowded openings,
+/// full base depth in tactical middlegames, and deeper in low-piece endgames.
+pub fn adaptive_depth_for_fen(base_depth: u32, fen: Option<&str>) -> u32 {
+    let Some(placement) = fen.and_then(|f| f.split_whitespace().next()) else {
+        return base_depth;
+    };
+    let pieces = placement.chars().filter(|c| c.is_ascii_alphabetic()).count();
+    if pieces >= 24 {
+        base_depth.saturating_sub(1).clamp(9, 13)
+    } else if pieces <= 10 {
+        base_depth.saturating_add(2).clamp(11, 16)
+    } else {
+        base_depth
+    }
+}
+
 impl Default for State {
     fn default() -> Self {
         let auto_color = cfg!(target_os = "android");
+        let mut settings = Settings::default();
+        if auto_color {
+            settings.depth = adaptive_device_depth();
+        }
         Self {
-            settings: Settings::default(),
+            settings,
             game: GameState::default(),
             busy: false,
             operation: None,
@@ -305,11 +337,15 @@ impl Session {
                 .ok_or("Rating must be 1000 to 2000 in steps of 100")? as u32;
         }
         if let Some(value) = args.get("depth") {
-            settings.depth = value
-                .as_u64()
-                .filter(|n| (u64::from(MIN_DEPTH)..=u64::from(MAX_DEPTH)).contains(n))
-                .ok_or_else(|| format!("Depth must be between {MIN_DEPTH} and {MAX_DEPTH}"))?
-                as u32;
+            if cfg!(target_os = "android") {
+                settings.depth = adaptive_device_depth();
+            } else {
+                settings.depth = value
+                    .as_u64()
+                    .filter(|n| (u64::from(MIN_DEPTH)..=u64::from(MAX_DEPTH)).contains(n))
+                    .ok_or_else(|| format!("Depth must be between {MIN_DEPTH} and {MAX_DEPTH}"))?
+                    as u32;
+            }
         }
         if let Some(value) = args.get("delay") {
             settings.screenshot_delay = value
@@ -977,8 +1013,10 @@ impl Session {
                     let result = if automatic && cfg!(target_os = "android") {
                         // On Android, keep running automatically until the match actually ends
                         // (checkmate/stalemate/no legal moves), the user taps STOP, or capture
-                        // permission is lost. Transient detection/animation/verification errors
-                        // re-sync the live board instead of stopping mid-match.
+                        // permission is lost. Preserve confirmed turn state across transient
+                        // errors so we NEVER premove on the opponent's turn!
+                        let base_depth = adaptive_device_depth();
+                        let mut active_settings = settings.clone();
                         let mut current_pos = position;
                         loop {
                             if session.cancelled.load(Ordering::Acquire)
@@ -986,31 +1024,40 @@ impl Session {
                             {
                                 break Err(crate::controller::PlayError::Stopped);
                             }
+                            active_settings.depth = adaptive_depth_for_fen(
+                                base_depth,
+                                current_pos.as_ref().map(|p| p.fen.as_str()),
+                            );
+                            lock(&session.state).settings.depth = active_settings.depth;
                             let attempt = controller::auto_play(
                                 &mut source,
                                 &mut input,
                                 engine,
                                 controller::AutoRequest {
-                                    settings: &settings,
+                                    settings: &active_settings,
                                     color,
                                     position: current_pos.clone(),
                                 },
                                 &session.cancelled,
                                 &mut progress,
                             );
+                            // Always sync from the latest confirmed position (preserves
+                            // opponent-to-move turn tracking to prevent premoves!).
+                            let latest_known = known_position(&lock(&session.state));
                             match attempt {
                                 Ok(()) => break Ok(None),
                                 Err(crate::controller::PlayError::Stopped) => {
                                     break Err(crate::controller::PlayError::Stopped);
                                 }
                                 Err(crate::controller::PlayError::OpponentToMove) => {
+                                    current_pos = latest_known.or(current_pos);
                                     progress(Progress::Phase(
                                         crate::controller::WorkflowPhase::WaitingForOpponent,
                                     ));
                                     progress(Progress::Status("Waiting for opponent..."));
                                     if input
                                         .wait(
-                                            std::time::Duration::from_millis(300),
+                                            std::time::Duration::from_millis(500),
                                             &session.cancelled,
                                         )
                                         .is_err()
@@ -1019,7 +1066,6 @@ impl Session {
                                     }
                                 }
                                 Err(error) => {
-                                    // Stop immediately if capture itself was lost/revoked.
                                     if session.cancelled.load(Ordering::Acquire)
                                         || session.generation.load(Ordering::Acquire) != id
                                     {
@@ -1029,8 +1075,6 @@ impl Session {
                                     if is_capture_dead {
                                         break Err(error);
                                     }
-                                    // Only stop on genuinely fatal engine errors; misread
-                                    // positions during animations retry automatically.
                                     let msg = error.to_string();
                                     let retryable = match &error {
                                         crate::controller::PlayError::Detection(_)
@@ -1056,14 +1100,25 @@ impl Session {
                                         crate::controller::PlayError::VerificationFailed
                                         | crate::controller::PlayError::Input(
                                             crate::desktop::input::InputError::Uncertain(_),
-                                        ) => 1200,
-                                        _ => 450,
+                                        ) => 1500,
+                                        crate::controller::PlayError::GeometryChanged => 600,
+                                        _ => 500,
+                                    };
+                                    // Preserve known turn state unless board geometry actually
+                                    // moved; wiping it lets play_position fire a premove on the
+                                    // opponent's turn.
+                                    current_pos = if matches!(
+                                        error,
+                                        crate::controller::PlayError::GeometryChanged
+                                    ) {
+                                        None
+                                    } else {
+                                        latest_known.or(current_pos)
                                     };
                                     log::warn!(
                                         target: "session",
-                                        "Transient mid-match issue ({msg}); re-syncing in {settle_ms}ms so match continues"
+                                        "Transient mid-match issue ({msg}); re-syncing in {settle_ms}ms (preserving turn state)"
                                     );
-                                    current_pos = None;
                                     progress(Progress::Phase(
                                         crate::controller::WorkflowPhase::DetectingBoard,
                                     ));
@@ -1722,6 +1777,43 @@ mod tests {
         assert!(!lock(&session.state).history_valid);
         assert!(lock(&session.state).settings.kingside);
         assert!(lock(&session.state).settings.queenside);
+    }
+    #[test]
+    fn adaptive_depth_balances_opening_middlegame_and_endgame() {
+        assert_eq!(adaptive_depth_for_fen(12, None), 12);
+        // Opening (32 pieces): slightly faster.
+        assert_eq!(
+            adaptive_depth_for_fen(
+                12,
+                Some("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+            ),
+            11
+        );
+        // Middlegame (16 pieces): full base depth.
+        assert_eq!(
+            adaptive_depth_for_fen(
+                12,
+                Some("r2q1rk1/ppp2ppp/2n5/3p4/3P4/2N5/PPP2PPP/R2Q1RK1 w - - 0 1")
+            ),
+            12
+        );
+        // Endgame (4 pieces): deeper and still fast.
+        assert_eq!(
+            adaptive_depth_for_fen(12, Some("4k3/8/8/4R3/8/8/4P3/4K3 w - - 0 1")),
+            14
+        );
+        // Bounds respected on low-end and high-end base depths.
+        assert_eq!(
+            adaptive_depth_for_fen(
+                9,
+                Some("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+            ),
+            9
+        );
+        assert_eq!(
+            adaptive_depth_for_fen(15, Some("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")),
+            16
+        );
     }
     #[test]
     fn another_session_cannot_start_desktop_work_while_a_move_owns_input() {

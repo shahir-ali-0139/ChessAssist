@@ -58,9 +58,18 @@ object PilotRuntime {
             val dotprod=features!=null && (0 until features.length()).any { features.optString(it)=="dotprod" }
             val engine=if(dotprod) "libstockfish_dotprod.so" else "libstockfish.so"
             val config = File(context.filesDir, "engine_config.txt")
-            if (!config.exists()) config.writeText(
-                "# ChessPilot Engine Configuration\nsetoption name Hash value 128\nsetoption name Threads value 2\n"
-            )
+            if (!config.exists()) {
+                val cores = Runtime.getRuntime().availableProcessors()
+                val threads = when {
+                    cores >= 8 -> 3
+                    cores >= 4 -> 2
+                    else -> 1
+                }
+                val hashMb = if (cores >= 4) 128 else 64
+                config.writeText(
+                    "# ChessPilot Adaptive Engine Configuration\nsetoption name Hash value $hashMb\nsetoption name Threads value $threads\n"
+                )
+            }
             initialization = JSONObject()
                 .put("engine_path", "$native/$engine")
                 .put("fallback_engine_path", "$native/libstockfish.so")

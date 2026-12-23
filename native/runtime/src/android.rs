@@ -557,7 +557,7 @@ impl Automation for AndroidInput {
                 InputError::Uncertain(_) => error,
                 _ => InputError::Uncertain(error.to_string()),
             };
-            self.wait(Duration::from_millis(40), cancelled)
+            self.wait(Duration::from_millis(90), cancelled)
                 .map_err(after_dispatch)?;
             self.tap(end, cancelled).map_err(after_dispatch)
         }

@@ -460,7 +460,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
             "b" -> "Black"
             else -> "AUTO"
         }
-        val engineLabel = "SF d${state.optInt("depth", 10)}"
+        val engineLabel = "Auto d${state.optInt("depth", 11)}"
         identity?.text = "$detectedSide · $engineLabel"
         title?.text = statusText(workflow, active, hasError)
         val dotColor = indicatorColor(workflow, active, hasError)

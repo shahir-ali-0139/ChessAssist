@@ -873,31 +873,38 @@ class _PilotControlsState extends State<PilotControls> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
       );
 
-  Widget _engineControl() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const Text(
-        'Stockfish Depth:',
-        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-      ),
-      SizedBox(
-        height: controller.isAndroid ? 44 : 30,
-        child: Slider(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          min: controller.isAndroid ? 8 : 10,
-          max: 30,
-          divisions: controller.isAndroid ? 22 : 20,
-          value: depth.toDouble(),
-          semanticFormatterCallback: (value) => 'Depth ${value.round()}',
-          onChanged: (value) => controller.configure({'depth': value.round()}),
+  Widget _engineControl() => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: const Color(0xff1b211e),
+      border: Border.all(color: const Color(0xff323e37)),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.memory, size: 20, color: Color(0xff81c784)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Stockfish Depth: Adaptive (d$depth)',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 2),
+              const Text(
+                'Auto-tuned for your device for balanced accuracy & speed.',
+                style: TextStyle(fontSize: 11, color: Colors.white60),
+              ),
+            ],
+          ),
         ),
-      ),
-      Text(
-        'Depth: $depth',
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 12, color: Colors.white70),
-      ),
-    ],
+      ],
+    ),
   );
 
   Widget _delayControl() => Wrap(
