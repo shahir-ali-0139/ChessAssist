@@ -33,6 +33,13 @@ $suffix = if ($windowsHost) { '.exe' } else { '' }
 $hostTag = if ($windowsHost) { 'windows-x86_64' } else { 'linux-x86_64' }
 $ndk = Join-Path $AndroidSdk "ndk/$NdkVersion"
 $cmakeBin = Join-Path $AndroidSdk 'cmake/3.22.1/bin'
+if (-not (Test-Path -LiteralPath "$cmakeBin/cmake$suffix")) {
+    $cmakeRoot = Join-Path $AndroidSdk 'cmake'
+    $found = Get-ChildItem -LiteralPath $cmakeRoot -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+    if (-not $found) { throw "No CMake installation found under $cmakeRoot" }
+    $cmakeBin = Join-Path $found.FullName 'bin'
+    Write-Output "Using installed Android SDK CMake: $($found.Name)"
+}
 $readelf = Join-Path $ndk "toolchains/llvm/prebuilt/$hostTag/bin/llvm-readelf$suffix"
 foreach ($abi in $Abis) {
     $build = Join-Path $cache "stockfish-19-$abi-build"

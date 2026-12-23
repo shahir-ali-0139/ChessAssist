@@ -231,7 +231,37 @@ impl From<InputError> for PlayError {
         }
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WorkflowPhase {
+    #[default]
+    Idle,
+    Initializing,
+    DetectingBoard,
+    DetectingColor,
+    Ready,
+    Analyzing,
+    ValidatingMove,
+    ExecutingMove,
+    WaitingForOpponent,
+}
+impl WorkflowPhase {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "IDLE",
+            Self::Initializing => "INITIALIZING",
+            Self::DetectingBoard => "DETECTING_BOARD",
+            Self::DetectingColor => "DETECTING_COLOR",
+            Self::Ready => "READY",
+            Self::Analyzing => "ANALYZING",
+            Self::ValidatingMove => "VALIDATING_MOVE",
+            Self::ExecutingMove => "EXECUTING_MOVE",
+            Self::WaitingForOpponent => "WAITING_FOR_OPPONENT",
+        }
+    }
+}
+
 pub enum Progress {
+    Phase(WorkflowPhase),
     Status(&'static str),
     Analysis(u32, Option<Score>),
     Candidate(Analysis),
@@ -687,6 +717,7 @@ pub fn play_position(
         }
         // Manual Play looks once: answer the reply if it is on the board, otherwise stop
         // and say so. Only Auto keeps waiting for the opponent.
+        progress(Progress::Phase(WorkflowPhase::WaitingForOpponent));
         progress(Progress::Status("Checking for your opponent's move..."));
         let position = wait_for_reply(
             source,
@@ -707,6 +738,7 @@ pub fn play_position(
         None
     };
     let known_position = reconciled.as_ref().or(known_position);
+    progress(Progress::Phase(WorkflowPhase::DetectingBoard));
     progress(Progress::Status("Analyzing board..."));
     let mut original = observe(source, input, color, cancelled)?;
     let canonical_fen = if let Some(known) = known_position {
@@ -757,6 +789,7 @@ pub fn play_position(
         fields.join(" ")
     };
     check(cancelled)?;
+    progress(Progress::Phase(WorkflowPhase::Analyzing));
     let analysis = engine
         .analyze(settings.depth, &fen, cancelled, &mut |depth, score| {
             progress(Progress::Analysis(depth, score))
@@ -815,12 +848,14 @@ pub fn play_position(
         && !engine
             .has_legal_moves(expected, cancelled)
             .map_err(PlayError::Engine)?;
+    progress(Progress::Phase(WorkflowPhase::ValidatingMove));
     progress(Progress::Status("Checking board before input..."));
     let current = observe(source, input, color, cancelled)?;
     geometry(&original, &current)?;
     if placement(&original.board.fen) != placement(&current.board.fen) {
         return Err(PlayError::PositionChanged);
     }
+    progress(Progress::Phase(WorkflowPhase::ExecutingMove));
     progress(Progress::Dispatching);
     dispatch(input, &current, color, mv, settings.move_mode, cancelled)?;
     let mut confirmed = false;
@@ -982,6 +1017,7 @@ pub fn auto_play(
                     progress(Progress::Terminal);
                     return Ok(());
                 }
+                progress(Progress::Phase(WorkflowPhase::WaitingForOpponent));
                 progress(Progress::Status("Waiting for opponent..."));
                 let reply = wait_for_reply(source, input, engine, &request, cancelled, true)?;
                 check(cancelled)?;

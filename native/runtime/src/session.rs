@@ -7,7 +7,7 @@
 ))]
 use crate::controller::{MoveOutcome, Progress};
 use crate::{
-    controller::KnownPosition,
+    controller::{KnownPosition, WorkflowPhase},
     desktop::CaptureBounds,
     engine::{Analysis, EngineService, Score, Timeouts},
     resources,
@@ -59,22 +59,28 @@ struct State {
     human_ready: bool,
     human_missing: bool,
     human_path: Option<PathBuf>,
+    workflow_state: WorkflowPhase,
 }
 impl Default for State {
     fn default() -> Self {
+        let auto_color = cfg!(target_os = "android");
         Self {
             settings: Settings::default(),
             game: GameState::default(),
             busy: false,
             operation: None,
-            status: "Choose your color".into(),
+            status: if auto_color {
+                "Ready — tap START".into()
+            } else {
+                "Choose your color".into()
+            },
             game_result: None,
             engine_ready: false,
             capture_ready: false,
             analysis: None,
             error: None,
             auto_mode: false,
-            auto_color: false,
+            auto_color,
             history_valid: false,
             input_in_flight: false,
             confirmed_source: None,
@@ -84,6 +90,7 @@ impl Default for State {
             human_ready: false,
             human_missing: false,
             human_path: None,
+            workflow_state: WorkflowPhase::Idle,
         }
     }
 }
@@ -200,6 +207,7 @@ fn finish_game(state: &mut State, score: Option<Score>) {
         _ => "game_over",
     }));
     state.auto_mode = false;
+    state.workflow_state = WorkflowPhase::Idle;
     state.status = match state.game_result {
         Some("checkmate") => "Checkmate!",
         Some("stalemate") => "Draw by stalemate",
@@ -231,7 +239,7 @@ impl Session {
         json!({"depth":s.settings.depth,"delay":s.settings.screenshot_delay,
             "mode":if s.settings.move_mode==MoveMode::Drag {"drag"} else {"click"},
             "kingside":s.settings.kingside,"queenside":s.settings.queenside,
-            "color":s.game.color_indicator.map(Color::fen),"auto_color":s.auto_color,"busy":s.busy,"operation":s.operation,"status":s.status,
+            "color":s.game.color_indicator.map(Color::fen),"detected_color":s.game.color_indicator.map(Color::fen),"auto_color":s.auto_color,"workflow_state":s.workflow_state.as_str(),"busy":s.busy,"operation":s.operation,"status":s.status,
             "game_result":s.game_result,
             "engine_ready":s.engine_ready,"capture_ready":s.capture_ready,"automation_ready":s.capture_ready && crate::desktop::SUPPORTED,
             "confirmed_fen":if s.game.last_fen.is_empty(){None}else{Some(&s.game.last_fen)},
@@ -311,15 +319,24 @@ impl Session {
             settings.queenside = value.as_bool().ok_or("Expected queenside boolean")?;
         }
         if let Some(value) = args.get("color") {
-            // "auto" also starts over, so New game finds the color again.
-            auto_color = value.as_str() == Some("auto");
-            color = if value.is_null() || auto_color {
-                None
+            if cfg!(target_os = "android") {
+                // Android permanently uses AUTO color detection; never allow manual override.
+                if value.as_str().is_some_and(|c| c == "w" || c == "b") {
+                    return Err("Manual pawn-color selection is disabled; player color is permanently AUTO".into());
+                }
+                auto_color = true;
+                color = None;
             } else {
-                Some(Color::parse(
-                    value.as_str().ok_or("Expected color w, b or auto")?,
-                )?)
-            };
+                // "auto" also starts over, so New game finds the color again.
+                auto_color = value.as_str() == Some("auto");
+                color = if value.is_null() || auto_color {
+                    None
+                } else {
+                    Some(Color::parse(
+                        value.as_str().ok_or("Expected color w, b or auto")?,
+                    )?)
+                };
+            }
         }
         if color != s.game.color_indicator
             || auto_color != s.auto_color
@@ -379,6 +396,7 @@ impl Session {
         self.cancel();
         self.generation.fetch_add(1, Ordering::AcqRel);
         s.auto_mode = false;
+        s.workflow_state = WorkflowPhase::Idle;
         if s.input_in_flight {
             s.history_valid = false;
         }
@@ -410,6 +428,14 @@ impl Session {
             }
             state.busy = true;
             state.auto_mode = operation == "auto";
+            state.workflow_state = match operation {
+                "initialize" | "initialize_engine" | "initialize_capture" | "initialize_human" => {
+                    WorkflowPhase::Initializing
+                }
+                "auto" | "play" => WorkflowPhase::DetectingBoard,
+                "analyze" => WorkflowPhase::Analyzing,
+                _ => WorkflowPhase::Idle,
+            };
             state.input_in_flight = false;
             state.operation = Some(operation);
             state.error = None;
@@ -438,9 +464,18 @@ impl Session {
                         log::error!(target:"session","{operation} generation {id} failed: {error}");
                         state.status = error.clone();
                         state.error = Some(error);
+                        state.workflow_state = WorkflowPhase::Idle;
+                    } else if operation.starts_with("initialize")
+                        && state.engine_ready
+                        && state.capture_ready
+                    {
+                        state.workflow_state = WorkflowPhase::Ready;
+                    } else {
+                        state.workflow_state = WorkflowPhase::Idle;
                     }
                 } else {
                     state.status = "Stopped".into();
+                    state.workflow_state = WorkflowPhase::Idle;
                 }
                 state.busy = false;
                 log::info!(target:"session","{operation} generation {id} ended after {:?}: {}",started.elapsed(),state.status);
@@ -715,15 +750,20 @@ impl Session {
             return Ok(());
         }
         match progress {
+            Progress::Phase(phase) => {
+                state.workflow_state = phase;
+            }
             Progress::Status(status) => {
                 log::debug!(target:"session", "Generation {id}: {status}");
                 state.status = status.into();
             }
             Progress::Dispatching => {
+                state.workflow_state = WorkflowPhase::ExecutingMove;
                 state.input_in_flight = true;
                 state.status = "Playing move...".into();
             }
             Progress::Analysis(depth, score) => {
+                state.workflow_state = WorkflowPhase::Analyzing;
                 // In Maia mode the depth belongs to Stockfish's quick check, not the choice.
                 state.status = if state.human {
                     "Maia is choosing a move...".into()
@@ -776,7 +816,7 @@ impl Session {
                 if !state.engine_ready || !state.capture_ready {
                     return Err("Initialize the engine and board capture first".into());
                 }
-                if state.game_result.is_some() {
+                if state.game_result.is_some() && !(automatic && state.auto_color) {
                     return Err("This game is over. Choose New game to play again".into());
                 }
                 if state.game.color_indicator.is_none() && !state.auto_color {
@@ -937,29 +977,80 @@ impl Session {
         source: &mut impl crate::controller::BoardSource,
         current: Option<Color>,
     ) -> Result<Option<Color>, String> {
+        {
+            let mut state = lock(&self.state);
+            if self.generation.load(Ordering::Acquire) != id {
+                return Ok(None);
+            }
+            state.workflow_state = WorkflowPhase::DetectingColor;
+        }
         let raw = source.raw(&self.cancelled)?;
-        let color = match (
-            chesspilot_core::detection::bottom_color(&raw.boxes)?,
-            current,
-        ) {
-            (Some(found), _) => found,
-            (None, Some(current)) => return Ok(Some(current)),
-            (None, None) => {
+        if let Some((board_conf, avg_piece_conf)) =
+            chesspilot_core::detection::board_confidence(&raw.boxes)
+        {
+            if board_conf < f64::from(chesspilot_core::config::BOARD_DETECTION_CONFIDENCE)
+                || avg_piece_conf < chesspilot_core::detection::MIN_AVERAGE_PIECE_CONFIDENCE
+            {
+                log::warn!(
+                    target: "vision",
+                    "Low detection confidence (board={board_conf:.2}, avg_piece={avg_piece_conf:.2})"
+                );
+                if current.is_none() {
+                    return Err(
+                        "Board detection confidence is too low. Ensure the entire board is clearly visible."
+                            .into(),
+                    );
+                }
+            }
+        }
+        let orientation = chesspilot_core::detection::detect_board_orientation(&raw.boxes)?;
+        let color = match (orientation, current) {
+            (chesspilot_core::detection::BoardOrientation::WhiteBottom, _) => Color::White,
+            (chesspilot_core::detection::BoardOrientation::BlackBottom, _) => Color::Black,
+            (chesspilot_core::detection::BoardOrientation::Rotated, _) => {
                 return Err(
-                    "Couldn't tell your color from the board. Choose White or Black instead".into(),
+                    "Board appears rotated sideways (90°/270°). Rotate the board upright and tap START again."
+                        .into(),
+                )
+            }
+            (chesspilot_core::detection::BoardOrientation::Unknown, Some(current)) => current,
+            (chesspilot_core::detection::BoardOrientation::Unknown, None) => {
+                return Err(
+                    "Couldn't detect your color from the board. Make sure pieces are visible and tap START again."
+                        .into(),
                 )
             }
         };
-        if Some(color) == current {
-            return Ok(Some(color));
-        }
         let mut state = lock(&self.state);
         if self.generation.load(Ordering::Acquire) != id {
             return Ok(None);
         }
-        if current.is_some() {
-            // The board turned around: a new game, so forget the old one.
-            log::info!(target:"game", "The board now shows the other side; starting a new game");
+        let detected_board = chesspilot_core::detection::get_fen_from_position(color, &raw.boxes)
+            .ok()
+            .flatten();
+        let detected_start = detected_board
+            .as_ref()
+            .is_some_and(|b| chesspilot_core::detection::is_starting_position(&b.fen));
+        let detected_placement = detected_board
+            .as_ref()
+            .and_then(|b| b.fen.split_whitespace().next());
+        let last_placement = state.game.last_fen.split_whitespace().next();
+        let board_changed = detected_placement.is_some()
+            && last_placement.is_some()
+            && detected_placement != last_placement;
+        let previous_progressed = !state.game.last_fen.is_empty()
+            && !chesspilot_core::detection::is_starting_position(&state.game.last_fen);
+        let flipped = current.is_some() && Some(color) != current;
+        if state.game_result.is_some() && !detected_start && !flipped && !board_changed {
+            return Err(
+                "This game is over. Start a new game on your board, then tap START.".into(),
+            );
+        }
+        let new_game = flipped
+            || (detected_start && previous_progressed)
+            || (state.game_result.is_some() && (detected_start || board_changed));
+        if new_game {
+            log::info!(target:"game", "New game detected (color={}); resetting game state", color.fen());
             state.game_result = None;
             state.game.last_fen.clear();
             state.game.last_fen_by_color = [None, None];
@@ -967,11 +1058,15 @@ impl Session {
             state.history_valid = false;
             state.confirmed_source = None;
             state.analysis = None;
+            state.settings.kingside = true;
+            state.settings.queenside = true;
+        } else if Some(color) == current {
+            return Ok(Some(color));
         }
         state.game.color_indicator = Some(color);
         sync_castling(&mut state);
         state.status = format!(
-            "Playing as {} (found from the board)",
+            "Playing as {} (AUTO)",
             if color == Color::White {
                 "White"
             } else {
@@ -1035,6 +1130,7 @@ impl Session {
         let mut state = lock(&self.state);
         state.engine_ready = false;
         state.capture_ready = false;
+        state.workflow_state = WorkflowPhase::Idle;
     }
 }
 
@@ -1323,6 +1419,127 @@ mod tests {
                 .unwrap();
             assert_eq!(session.snapshot()["confirmed_fen"], position.fen);
         }
+    }
+    #[test]
+    fn workflow_state_tracks_phases_and_stop_resets_every_active_state_to_idle() {
+        let session = Session::default();
+        assert_eq!(session.snapshot()["workflow_state"], "IDLE");
+        for phase in [
+            WorkflowPhase::Initializing,
+            WorkflowPhase::DetectingBoard,
+            WorkflowPhase::DetectingColor,
+            WorkflowPhase::Ready,
+            WorkflowPhase::Analyzing,
+            WorkflowPhase::ValidatingMove,
+            WorkflowPhase::ExecutingMove,
+            WorkflowPhase::WaitingForOpponent,
+        ] {
+            session.progress(0, 10, Progress::Phase(phase)).unwrap();
+            assert_eq!(session.snapshot()["workflow_state"], phase.as_str());
+            session.stop();
+            assert_eq!(session.snapshot()["workflow_state"], "IDLE");
+            assert_eq!(session.snapshot()["auto_mode"], false);
+        }
+    }
+    #[test]
+    fn find_color_detects_new_game_and_rejects_rotated_board() {
+        struct FixedSource(Vec<chesspilot_core::detection::Detection>);
+        impl crate::controller::BoardSource for FixedSource {
+            fn observe(
+                &mut self,
+                color: Color,
+                _cancelled: &AtomicBool,
+            ) -> Result<crate::desktop::Observation, String> {
+                let board =
+                    chesspilot_core::detection::get_fen_from_position(color, &self.0)?.unwrap();
+                Ok(crate::desktop::Observation {
+                    board,
+                    source: CaptureBounds {
+                        x: 0,
+                        y: 0,
+                        width: 800,
+                        height: 800,
+                    },
+                    captured_at: Instant::now(),
+                    inference_count: 1,
+                })
+            }
+            fn raw(
+                &mut self,
+                _cancelled: &AtomicBool,
+            ) -> Result<crate::desktop::RawObservation, String> {
+                Ok(crate::desktop::RawObservation {
+                    boxes: self.0.clone(),
+                    source: CaptureBounds {
+                        x: 0,
+                        y: 0,
+                        width: 800,
+                        height: 800,
+                    },
+                    captured_at: Instant::now(),
+                    inference_count: 1,
+                })
+            }
+        }
+        fn make_boxes(rows: [&str; 8]) -> Vec<chesspilot_core::detection::Detection> {
+            let mut out = vec![chesspilot_core::detection::Detection {
+                x: 0.,
+                y: 0.,
+                width: 800.,
+                height: 800.,
+                confidence: 0.9,
+                class_id: chesspilot_core::detection::CHESSBOARD_CLASS_ID,
+            }];
+            for (r, row) in rows.iter().enumerate() {
+                for (c, ch) in row.chars().enumerate() {
+                    if let Some(id) = chesspilot_core::detection::CLASS_TO_FEN
+                        .iter()
+                        .position(|&p| p == ch)
+                    {
+                        out.push(chesspilot_core::detection::Detection {
+                            x: c as f64 * 100. + 10.,
+                            y: r as f64 * 100. + 10.,
+                            width: 80.,
+                            height: 80.,
+                            confidence: 0.9,
+                            class_id: id as u8,
+                        });
+                    }
+                }
+            }
+            out
+        }
+        let session = Session::default();
+        let mut rotated = FixedSource(make_boxes([
+            "RP....pr", "NP....pn", "BP....pb", "QP....pq", "KP....pk", "BP....pb", "NP....pn",
+            "RP....pr",
+        ]));
+        assert!(session
+            .find_color(0, &mut rotated, None)
+            .unwrap_err()
+            .contains("rotated"));
+        // Same-color new game after a progressed position resets history and castling.
+        {
+            let mut s = lock(&session.state);
+            s.game.color_indicator = Some(Color::White);
+            s.game.last_fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1".into();
+            s.history_valid = true;
+            s.settings.kingside = false;
+            s.settings.queenside = false;
+        }
+        let mut start_white = FixedSource(make_boxes([
+            "rnbqkbnr", "pppppppp", "........", "........", "........", "........", "PPPPPPPP",
+            "RNBQKBNR",
+        ]));
+        assert_eq!(
+            session
+                .find_color(0, &mut start_white, Some(Color::White))
+                .unwrap(),
+            Some(Color::White)
+        );
+        assert!(!lock(&session.state).history_valid);
+        assert!(lock(&session.state).settings.kingside);
+        assert!(lock(&session.state).settings.queenside);
     }
     #[test]
     fn another_session_cannot_start_desktop_work_while_a_move_owns_input() {

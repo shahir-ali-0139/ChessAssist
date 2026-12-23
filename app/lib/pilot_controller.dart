@@ -72,6 +72,9 @@ class PilotController extends ChangeNotifier {
       state = connected['state'] as Map<String, dynamic>;
       _resources = connected['resources'] as Map<String, dynamic>;
       platformState = connected['platform'] as Map<String, dynamic>;
+      if (state!['auto_color'] != true) {
+        command('configure', {'color': 'auto'});
+      }
       if (initializeEngine &&
           state!['engine_ready'] != true &&
           state!['busy'] != true) {
@@ -132,7 +135,14 @@ class PilotController extends ChangeNotifier {
     }
   }
 
-  void configure(Map<String, dynamic> values) => command('configure', values);
+  void configure(Map<String, dynamic> values) {
+    if (isAndroid && values.containsKey('color')) {
+      // Android permanently enforces AUTO pawn-color detection.
+      command('configure', {...values, 'color': 'auto'});
+      return;
+    }
+    command('configure', values);
+  }
 
   /// Retry Maia setup after a failed download, check or stopped setup.
   void retryHuman() {

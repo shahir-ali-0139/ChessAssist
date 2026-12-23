@@ -31,7 +31,7 @@ class MainActivity : FlutterActivity() {
                             }
                         },"ChessPilot setup").start()
                     }
-                    "status" -> result.success(PilotRuntime.status())
+                    "status" -> result.success(PilotRuntime.status(applicationContext))
                     "shareLogs" -> {
                         val reply=org.json.JSONObject(PlatformBridge.request(org.json.JSONObject().put("command","diagnostics").put("include_tail",true).toString()))
                         check(reply.optBoolean("ok")) {reply.optString("error")}
@@ -49,6 +49,30 @@ class MainActivity : FlutterActivity() {
                     "updateDevice" -> result.success(updateDevice())
                     "openUrl" -> {
                         openReleasePage(call.arguments as? String)
+                        result.success(null)
+                    }
+                    "enableOverlay" -> {
+                        val overlayIntent = if (Build.VERSION.SDK_INT >= 23) {
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:$packageName"),
+                            )
+                        } else {
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", packageName, null),
+                            )
+                        }
+                        try {
+                            startActivity(overlayIntent)
+                        } catch (_: Exception) {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", packageName, null),
+                                ),
+                            )
+                        }
                         result.success(null)
                     }
                     "enableTouch" -> {

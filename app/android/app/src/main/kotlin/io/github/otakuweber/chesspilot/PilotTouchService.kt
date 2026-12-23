@@ -21,13 +21,16 @@ class PilotTouchService : AccessibilityService() {
                 val epoch = PilotRuntime.captureEpoch
                 if (epoch != 0L && !PilotRuntime.dashboardVisible) {
                     if (overlay == null) overlay = PhoneOverlay(this@PilotTouchService)
-                    val now=android.os.SystemClock.uptimeMillis()
-                    if (now-lastSnapshot>=250) {
-                        overlay?.update(PilotRuntime.command("status").getJSONObject("state"))
-                        lastSnapshot=now
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (now - lastSnapshot >= 250) {
+                        val state = PilotRuntime.command("status").getJSONObject("state")
+                        PilotRuntime.updateFromState(state)
+                        overlay?.update(state)
+                        lastSnapshot = now
                     }
                 } else {
-                    overlay?.close();overlay=null
+                    overlay?.close()
+                    overlay = null
                 }
                 if (!active && epoch != 0L && overlay?.inputReady() == true) {
                     PlatformBridge.takeGesture(epoch)?.let { dispatch(JSONObject(it)) }
@@ -35,7 +38,10 @@ class PilotTouchService : AccessibilityService() {
             } catch (error: Exception) {
                 PilotRuntime.stopCapture("Touch service failed: ${error.message}")
             }
-            if (PilotRuntime.captureEpoch != 0L) handler.postDelayed(this, 16)
+            if (PilotRuntime.captureEpoch != 0L) {
+                val delayMs = if (active || PilotRuntime.isWorkflowActive()) 16L else 250L
+                handler.postDelayed(this, delayMs)
+            }
         }
     }
     override fun onServiceConnected() {
@@ -98,8 +104,10 @@ class PilotTouchService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onConfigurationChanged(configuration: android.content.res.Configuration) {
         super.onConfigurationChanged(configuration)
-        if(PilotRuntime.captureEpoch!=0L) PilotRuntime.command("stop")
-        overlay?.close();overlay=null
+        android.util.Log.i("ChessPilotTouch", "Configuration changed; stopping active moves and refreshing overlay")
+        if (PilotRuntime.captureEpoch != 0L) PilotRuntime.command("stop")
+        overlay?.close()
+        overlay = null
     }
     override fun onInterrupt() { PilotRuntime.stopCapture("Accessibility service interrupted") }
     override fun onDestroy() {

@@ -24,43 +24,51 @@ class ChessPilotApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       brightness: Brightness.dark,
-      scaffoldBackgroundColor: const Color(0xff2d2d2d),
+      useMaterial3: true,
+      scaffoldBackgroundColor: const Color(0xff181c1a),
       colorScheme: ColorScheme.fromSeed(
         seedColor: const Color(0xff4caf50),
         brightness: Brightness.dark,
         primary: const Color(0xff4caf50),
+        surface: const Color(0xff212724),
       ),
       cardTheme: const CardThemeData(
-        color: Color(0xff373737),
+        color: Color(0xff212724),
+        elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(8)),
+          borderRadius: BorderRadius.all(Radius.circular(14)),
+          side: BorderSide(color: Color(0xff323e37)),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(0, 42),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
           textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 36),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+          minimumSize: const Size(0, 40),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
       ),
       sliderTheme: SliderThemeData(
         trackHeight: 4,
         trackGap: 0,
-        inactiveTrackColor: const Color(0xff5a5a5a),
+        inactiveTrackColor: const Color(0xff48544d),
         tickMarkShape: SliderTickMarkShape.noTickMark,
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
         overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
       ),
       dividerTheme: const DividerThemeData(
-        color: Color(0xff505050),
+        color: Color(0xff323e37),
         thickness: 1,
       ),
     ),
@@ -166,10 +174,20 @@ class _PilotControlsState extends State<PilotControls> {
   }
 
   /// White, Black, Auto (found from the board on Play) or null before choosing.
-  String? get color => switch (controller.state?['color']) {
-    'w' => 'White',
-    'b' => 'Black',
-    _ => controller.state?['auto_color'] == true ? 'Auto' : null,
+  /// On Android, player color is permanently AUTO.
+  String? get color => controller.isAndroid
+      ? 'Auto'
+      : switch (controller.state?['color']) {
+          'w' => 'White',
+          'b' => 'Black',
+          _ => controller.state?['auto_color'] == true ? 'Auto' : null,
+        };
+  String get workflowState =>
+      (controller.state?['workflow_state'] as String?) ?? 'IDLE';
+  String get detectedColorLabel => switch (controller.state?['color']) {
+    'w' => 'AUTO · White at bottom',
+    'b' => 'AUTO · Black at bottom',
+    _ => 'AUTO · Detects automatically',
   };
   String get mode => controller.state!['mode'] as String;
   int get depth => controller.state!['depth'] as int;
@@ -373,7 +391,7 @@ class _PilotControlsState extends State<PilotControls> {
       children: [
         SizedBox(
           width: controller.isAndroid ? 48 : 40,
-          child: color == null
+          child: color == null || controller.isAndroid
               ? null
               : IconButton(
                   tooltip: 'Back to the color screen (Esc)',
@@ -417,7 +435,7 @@ class _PilotControlsState extends State<PilotControls> {
                 ),
                 content: Text(
                   controller.isAndroid
-                      ? 'Choose your color (Auto finds it from the board), enable touch control, then share your entire display.\n\nSwitch to the board and tap the floating bubble for Play, Auto and Stop. The small W / B / Auto button in the panel switches your color between moves. Drag the bubble or panel header to move it away from the board.\n\nStart Play or Auto on your turn. Tap Stop to pause; opening this dashboard also pauses moves.'
+                      ? 'Pawn color is permanently AUTO. ChessPilot automatically detects whether White or Black is at the bottom of your board and re-detects it for each new game.\n\nEnable touch control, grant floating overlay permission, and share your entire display.\n\nSwitch to your chessboard and expand the floating bubble for the two controls:\n• START — detects board & color, analyzes, executes validated moves, and keeps tracking opponent replies.\n• STOP — immediately cancels pending work, preserves game state, and lets START resume safely.'
                       : 'Color screen\nF — find my color from the board (Auto)\nW / B — White / Black\nD / C — drag / click moves\n↑ / ↓ — screenshot delay\n\nWhile playing\nP — play next move\nA — Auto play on / off (start on your turn)\nK / Q — kingside / queenside castling\nEsc — stop and go back to the color screen\n\nAnywhere\n← / → — depth (Stockfish) or rating (Maia)\n\nWithout clicking ChessPilot first\n${Platform.isMacOS ? '⌥⇧P / ⌥⇧A / ⌥⇧S' : 'Alt+Shift+P / A / S'} — play next move / Auto on or off / stop${controller.hotkeyProblem == null ? '' : '\n\n${controller.hotkeyProblem}'}',
                 ),
                 actions: [
@@ -568,9 +586,173 @@ class _PilotControlsState extends State<PilotControls> {
     }
   }
 
+  Widget _statusRow(
+    String label,
+    String value, {
+    required bool ok,
+    bool warn = false,
+  }) {
+    final color = ok
+        ? const Color(0xff81c784)
+        : warn
+        ? const Color(0xffffb74d)
+        : const Color(0xffef9a9a);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Icon(
+            ok
+                ? Icons.check_circle_outline
+                : warn
+                ? Icons.warning_amber_rounded
+                : Icons.radio_button_unchecked,
+            size: 18,
+            color: color,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 13, color: Colors.white70),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _phoneStatusCard() {
+    final engineReady = controller.state!['engine_ready'] == true;
+    final sharing = controller.platformState?['capture'] == true;
+    final captureReady = sharing && controller.state!['capture_ready'] == true;
+    final overlayGranted = controller.platformState?['overlay'] == true;
+    final touch = controller.platformState?['touch'] == true;
+    final isInitializing =
+        busy &&
+        controller.state!['operation']?.toString().startsWith('initialize') ==
+            true;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                const Text(
+                  'System Status',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xff4caf50).withValues(alpha: 0.14),
+                    border: Border.all(
+                      color: const Color(0xff4caf50).withValues(alpha: 0.4),
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    workflowState,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.5,
+                      color: Color(0xff81c784),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              detectedColorLabel,
+              style: const TextStyle(fontSize: 12, color: Colors.white60),
+            ),
+            const Divider(height: 20),
+            _statusRow(
+              'Board recognition engine',
+              captureReady
+                  ? 'Ready'
+                  : isInitializing
+                  ? 'Initializing'
+                  : 'Waiting for capture',
+              ok: captureReady,
+              warn: isInitializing || !sharing,
+            ),
+            _statusRow(
+              'Stockfish engine',
+              engineReady
+                  ? 'Ready'
+                  : isInitializing
+                  ? 'Initializing'
+                  : 'Not ready',
+              ok: engineReady,
+              warn: isInitializing,
+            ),
+            _statusRow(
+              'Screen capture permission',
+              captureReady
+                  ? 'Active'
+                  : sharing
+                  ? 'Restart needed'
+                  : 'Not granted',
+              ok: captureReady,
+              warn: sharing && !captureReady,
+            ),
+            _statusRow(
+              'Floating overlay permission',
+              overlayGranted ? 'Granted' : 'Recommended',
+              ok: overlayGranted,
+              warn: !overlayGranted,
+            ),
+            _statusRow(
+              'Touch control service',
+              touch ? 'Enabled' : 'Disabled',
+              ok: touch,
+            ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => DiagnosticsDialog(controller: controller),
+                ),
+                icon: const Icon(Icons.terminal, size: 18),
+                label: const Text('Diagnostics & logs'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _phoneSetup() {
     final touch = controller.platformState?['touch'] == true;
     final sharing = controller.platformState?['capture'] == true;
+    final overlayGranted = controller.platformState?['overlay'] == true;
     final ready = sharing && controller.state!['capture_ready'] == true;
     final preparing =
         busy && controller.state!['operation'] == 'initialize_capture';
@@ -592,20 +774,20 @@ class _PilotControlsState extends State<PilotControls> {
                   : sharing
                   ? 'Restart screen sharing'
                   : 'Share your board',
-              style: const TextStyle(fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 6),
             Text(
               !touch
-                  ? 'Allow ChessPilot to tap and drag chess pieces. Turn on ChessPilot touch control in Android Accessibility.'
+                  ? 'Allow ChessPilot to tap and drag chess pieces in permitted practice or bot games. Turn on ChessPilot touch control in Android Accessibility.'
                   : ready
-                  ? 'Switch to your board. Use the movable bubble for Play, Auto and Stop.'
+                  ? 'Switch to your board and use the two-button floating overlay (START / STOP).'
                   : preparing
                   ? 'Checking the shared display and board detector…'
                   : sharing
                   ? failure ??
                         'Capture is not ready. Restart sharing to reconnect your display.'
-                  : 'Share your entire display so ChessPilot can read the board. Allow notifications for visible Stop and Exit controls while sharing.',
+                  : 'Share your entire display so ChessPilot can read the board. Allow notifications for visible START and STOP controls while sharing.',
               style: const TextStyle(fontSize: 13, color: Colors.white70),
             ),
             const SizedBox(height: 10),
@@ -662,6 +844,14 @@ class _PilotControlsState extends State<PilotControls> {
                             : 'Restart screen sharing'
                       : 'Share entire display',
                 ),
+              ),
+            ],
+            if (!overlayGranted) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => controller.platformAction('enableOverlay'),
+                icon: const Icon(Icons.layers_outlined, size: 18),
+                label: const Text('Allow floating overlay permission'),
               ),
             ],
           ],
@@ -1039,11 +1229,16 @@ class _PilotControlsState extends State<PilotControls> {
                     style: FilledButton.styleFrom(
                       minimumSize: Size(0, controller.isAndroid ? 48 : 45),
                     ),
-                    onPressed: !canPlay
-                        ? null
-                        : controller.isAndroid
-                        ? () => controller.platformAction('showControls')
-                        : play,
+                    onPressed:
+                        controller.isAndroid
+                            ? (controller.state!['engine_ready'] == true &&
+                                      controller.state!['automation_ready'] ==
+                                          true &&
+                                      !busy
+                                  ? () =>
+                                        controller.platformAction('showControls')
+                                  : null)
+                            : (!canPlay ? null : play),
                     child: Text(
                       controller.isAndroid
                           ? 'Show floating controls'
@@ -1064,32 +1259,32 @@ class _PilotControlsState extends State<PilotControls> {
               ],
             ),
             const SizedBox(height: 16),
-            const Text(
-              'Castling Rights:',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Expanded(
-                  child: _checkbox(
-                    'Kingside',
-                    kingside,
-                    (value) => controller.configure({'kingside': value}),
+            if (!controller.isAndroid) ...[
+              const Text(
+                'Castling Rights:',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: _checkbox(
+                      'Kingside',
+                      kingside,
+                      (value) => controller.configure({'kingside': value}),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _checkbox(
-                    'Queenside',
-                    queenside,
-                    (value) => controller.configure({'queenside': value}),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _checkbox(
+                      'Queenside',
+                      queenside,
+                      (value) => controller.configure({'queenside': value}),
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const Divider(height: 18),
-            if (!controller.isAndroid)
+                ],
+              ),
+              const Divider(height: 18),
               Tooltip(
                 message:
                     'Start on your turn. Auto plays the first move, then waits for the opponent.',
@@ -1099,10 +1294,33 @@ class _PilotControlsState extends State<PilotControls> {
                   autoMode || canStartAuto ? (value) => setAuto(value) : null,
                 ),
               ),
+            ],
             const SizedBox(height: 8),
             _moveStatus(),
             const Divider(height: 26),
             _engineControl(),
+            if (controller.isAndroid) ...[
+              const Divider(height: 24),
+              _delayControl(),
+              const SizedBox(height: 12),
+              const Text('Move Mode:', style: TextStyle(fontSize: 14)),
+              const SizedBox(height: 8),
+              SegmentedButton<String>(
+                style: SegmentedButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  minimumSize: const Size(0, 42),
+                ),
+                segments: const [
+                  ButtonSegment(value: 'drag', label: Text('Drag')),
+                  ButtonSegment(value: 'click', label: Text('Click')),
+                ],
+                selected: {mode},
+                onSelectionChanged: (value) =>
+                    controller.configure({'mode': value.single}),
+              ),
+            ],
           ],
         ],
       ),
@@ -1217,6 +1435,8 @@ class _PilotControlsState extends State<PilotControls> {
                     if (!_showSetup ||
                         controller.state!['engine_ready'] == true && !busy) ...[
                       if (controller.isAndroid) ...[
+                        _phoneStatusCard(),
+                        const SizedBox(height: 12),
                         _phoneSetup(),
                         const SizedBox(height: 12),
                       ],

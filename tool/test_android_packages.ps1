@@ -20,6 +20,12 @@ $modelHash = ((Get-Content "$repo/assets/models/chess_detection.onnx.sha256" -Ra
 $suffix = if ($env:OS -eq 'Windows_NT') { '.exe' } else { '' }
 $signer = if ($env:OS -eq 'Windows_NT') { '.bat' } else { '' }
 $tools = Join-Path $AndroidSdk 'build-tools/36.0.0'
+if (-not (Test-Path -LiteralPath "$tools/apksigner$signer")) {
+    $btRoot = Join-Path $AndroidSdk 'build-tools'
+    $foundBt = Get-ChildItem -LiteralPath $btRoot -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+    if (-not $foundBt) { throw "No Android build-tools found under $btRoot" }
+    $tools = $foundBt.FullName
+}
 $certificate = $null
 foreach ($variant in $expected.Keys) {
     $apk = Join-Path $Directory "ChessPilot-$version-android-$variant.apk"

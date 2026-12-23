@@ -31,3 +31,4 @@ Controls respect system-bar/cutout bounds and remember edge/relative placement. 
 - [Tests and platform evidence](TESTING.md)
 - [Engine configuration](ENGINE_CONFIG.md)
 - [Version and release maintenance](RELEASING.md)
+- [Android Simplified Auto Mode](ANDROID_AUTO_MODE.md)

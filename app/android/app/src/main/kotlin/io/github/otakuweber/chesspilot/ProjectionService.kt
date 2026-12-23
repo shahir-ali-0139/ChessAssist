@@ -15,6 +15,7 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.*
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.Display
 import android.view.WindowManager
 import org.json.JSONObject
@@ -22,13 +23,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class ProjectionService : Service() {
     companion object {
+        private const val TAG = "ChessPilotCapture"
         @Volatile private var current: ProjectionService? = null
         fun geometryIsCurrent() = current?.geometryMatches() == true
         const val START = "start_capture"
         const val END = "end_capture"
         const val STOP = "stop_moves"
-        const val PLAY = "play"
-        const val AUTO = "auto"
+        const val START_AUTO = "start_auto"
         const val EXIT = "exit_app"
         private const val CHANNEL = "screen_capture"
         private const val NOTIFICATION = 1
@@ -52,12 +53,14 @@ class ProjectionService : Service() {
             if (closing.get()) return
             try {
                 if (PlatformBridge.takeFrameRequest(epoch)) {
+                    PilotRuntime.pendingFrameRefresh = true
                     // Static displays may not produce new buffers until the sink is reattached.
                     display?.surface = null
                     display?.surface = reader?.surface
                 }
             } catch (error: Exception) { end("Capture refresh failed: ${error.message}") }
-            frames.postDelayed(this, 50)
+            val nextDelay = if (PilotRuntime.isWorkflowActive() || PilotRuntime.pendingFrameRefresh) 50L else 250L
+            frames.postDelayed(this, nextDelay)
         }
     }
     private val displays by lazy { getSystemService(DisplayManager::class.java) }
@@ -106,18 +109,23 @@ class ProjectionService : Service() {
                 try { start(intent) } catch (error: Exception) { end("Capture could not start: ${error.message}") }
             }
             END -> end("Screen sharing stopped")
-            STOP, PLAY, AUTO -> {
+            STOP, START_AUTO -> {
                 if (projection == null) { stopSelf(); return START_NOT_STICKY }
                 try {
                     when (intent.action) {
-                        STOP -> PilotRuntime.command("stop")
-                        PLAY -> PilotRuntime.command("play")
-                        AUTO -> {
-                            val state = PilotRuntime.command("status").getJSONObject("state")
-                            PilotRuntime.command("set_auto", JSONObject().put("enabled", !state.getBoolean("auto_mode")))
+                        STOP -> {
+                            Log.i(TAG, "Notification action: STOP")
+                            PilotRuntime.command("stop")
+                        }
+                        START_AUTO -> {
+                            Log.i(TAG, "Notification action: START")
+                            PilotRuntime.command("set_auto", JSONObject().put("enabled", true))
                         }
                     }
-                } catch (error: Exception) { PilotRuntime.platformError = error.message }
+                } catch (error: Exception) {
+                    Log.e(TAG, "Notification action failed: ${error.message}", error)
+                    PilotRuntime.platformError = error.message
+                }
             }
             else -> stopSelf()
         }
@@ -154,10 +162,10 @@ class ProjectionService : Service() {
         )
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
         val dashboard = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        builder.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("ChessPilot screen sharing")
-            .setContentText("Play or Auto on your shared board. Stop cancels automation.")
+        builder.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("ChessPilot Auto Mode")
+            .setContentText("Use START to analyze & play automatically, or STOP to pause.")
             .setContentIntent(dashboard).setOngoing(true)
-        for ((action, label) in listOf(PLAY to "Play", STOP to "Stop moves", EXIT to "Exit")) {
+        for ((action, label) in listOf(START_AUTO to "START", STOP to "STOP", EXIT to "Exit")) {
             val pending = PendingIntent.getService(this, action.hashCode(), Intent(this, ProjectionService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             builder.addAction(Notification.Action.Builder(null, label, pending).build())
         }
@@ -175,6 +183,9 @@ class ProjectionService : Service() {
         }
     }
     private fun forwardFrame(image: Image) {
+        if (!PilotRuntime.isWorkflowActive() && !PilotRuntime.pendingFrameRefresh) {
+            return
+        }
         val now = System.nanoTime()
         if (now - lastFrame < 100_000_000) return
         lastFrame = now
@@ -187,6 +198,7 @@ class ProjectionService : Service() {
         val age = (now - image.timestamp) / 1_000_000
         check(age in 0..3000) { "Capture timestamp is stale or incompatible" }
         PlatformBridge.frame(epoch, plane.buffer.slice(), image.width, image.height, plane.rowStride, plane.pixelStride, age)
+        PilotRuntime.pendingFrameRefresh = false
     }
     private fun end(reason: String) {
         if (!closing.compareAndSet(false, true)) return
@@ -198,8 +210,8 @@ class ProjectionService : Service() {
         if (current === this) current = null
         frames.removeCallbacks(refresh)
         if (epoch != 0L && epoch == PilotRuntime.captureEpoch) PilotRuntime.stopCapture("Screen sharing ended")
-        displays.unregisterDisplayListener(listener)
-        unregisterReceiver(screenOff)
+        runCatching { displays.unregisterDisplayListener(listener) }
+        runCatching { unregisterReceiver(screenOff) }
         display?.release()
         projection?.unregisterCallback(callback)
         projection?.stop()

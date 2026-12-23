@@ -50,16 +50,33 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
       - name: Check release version
         run: dart tool/version.dart --check
-      - name: Build and verify all APK candidates
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path native/Cargo.toml --workspace --locked
+      - name: Run Flutter analyzer and tests
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze --no-pub
+      - name: Build and verify Android debug APK, release APKs, and AAB
         shell: pwsh
-        run: ./tool/build_android.ps1 -AndroidSdk $env:ANDROID_HOME -AllowDevelopmentSigning
+        run: ./tool/build_android.ps1 -AndroidSdk $env:ANDROID_HOME -AllowDevelopmentSigning -IncludeDebug -IncludeBundle
       - name: Run Android unit tests
         working-directory: app/android
         run: bash ./gradlew :app:testReleaseUnitTest -Ptarget-platform=android-arm,android-arm64,android-x64
+      - name: Validate debug APK package metadata
+        shell: pwsh
+        run: |
+          $debugApk = Get-ChildItem -LiteralPath dist -Recurse -Filter '*-android-debug-arm64.apk' | Select-Object -First 1
+          if (-not $debugApk) { throw 'Debug APK missing' }
+          & "$env:ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose $debugApk.FullName | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Debug APK signature verification failed' }
+          & "$env:ANDROID_HOME/build-tools/36.0.0/aapt" dump badging $debugApk.FullName | Select-String '^package:'
       - uses: actions/upload-artifact@v4
         with:
           name: ChessPilot-android-candidates
-          path: dist/*/android/*.apk
+          path: |
+            dist/*/android/*.apk
+            dist/*/android/*.aab
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

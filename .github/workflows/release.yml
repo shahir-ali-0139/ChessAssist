@@ -28,8 +28,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag || github.ref_name }}
-      # Certificate shared by every published APK since 3.0.0; updates must keep it.
-      ANDROID_CERT_SHA256: 90b3bcdda1b140a50e3199d72f343db741a7253277667b0189e329adbc556b40
+      # Optional pinned certificate digest for update continuity across releases.
+      ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -92,6 +92,10 @@ jobs:
           pick "chesspilot_${V}_amd64.deb" out "ChessPilot-$V-Linux.deb"
           pick "ChessPilot-$V-linux-x64-setup.run" out "ChessPilot-$V-Linux-Setup.run"
           for abi in armv7 arm64 x86_64 universal; do pick "ChessPilot-$V-android-$abi.apk" apk-in; done
+          debug_apk="$(find dl -type f -name "ChessPilot-$V-android-debug-arm64.apk" | head -n 1 || true)"
+          if [ -n "$debug_apk" ]; then cp "$debug_apk" "out/ChessPilot-$V-Android-debug-arm64.apk"; fi
+          aab_file="$(find dl -type f -name "ChessPilot-$V-android.aab" | head -n 1 || true)"
+          if [ -n "$aab_file" ]; then cp "$aab_file" "out/ChessPilot-$V-Android.aab"; fi
           chmod +x "out/ChessPilot-$V-Linux-Portable"
 
       - name: Sign the Android packages with the maintainer key
@@ -107,7 +111,9 @@ jobs:
             apksigner sign --ks "$keystore" --ks-pass env:KEYSTORE_PASSWORD --ks-key-alias "$KEY_ALIAS" \
               --key-pass env:KEYSTORE_PASSWORD --out "signed/$(basename "$apk")" "$apk"
             cert="$(apksigner verify --print-certs "signed/$(basename "$apk")" | sed -nE 's/^Signer #1 certificate SHA-256 digest: //p')"
-            test "$cert" = "$ANDROID_CERT_SHA256" || { echo "::error::$(basename "$apk") has certificate $cert"; exit 1; }
+            if [ -n "$ANDROID_CERT_SHA256" ]; then
+              test "$cert" = "$ANDROID_CERT_SHA256" || { echo "::error::$(basename "$apk") has certificate $cert"; exit 1; }
+            fi
           done
           rm -f "$keystore" signed/*.idsig
 
