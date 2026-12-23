@@ -193,14 +193,14 @@ jobs:
       - name: Build and verify Android APKs
         shell: pwsh
         run: |
-          $argsList = @('-AndroidSdk', $env:ANDROID_HOME)
+          $buildParams = @{ AndroidSdk = $env:ANDROID_HOME }
           if ('${{ steps.signing.outputs.signed }}' -ne 'true') {
-            $argsList += '-AllowDevelopmentSigning'
+            $buildParams['AllowDevelopmentSigning'] = $true
           }
           if ('${{ github.event_name }}' -ne 'workflow_dispatch' -or '${{ inputs.include_debug }}' -eq 'true') {
-            $argsList += '-IncludeDebug'
+            $buildParams['IncludeDebug'] = $true
           }
-          & ./tool/build_android.ps1 @argsList
+          & ./tool/build_android.ps1 @buildParams
 
       - name: Run Android unit tests
         working-directory: app/android
