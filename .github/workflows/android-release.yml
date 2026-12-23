@@ -1,0 +1,367 @@
+name: Android APK Release
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+    paths:
+      - 'app/**'
+      - 'native/**'
+      - 'tool/**'
+      - 'assets/**'
+      - 'engine_config.txt'
+      - 'LICENSE'
+      - '.gitattributes'
+      - '.github/workflows/android-release.yml'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a GitHub Release with the built APKs
+        type: boolean
+        default: false
+      release_tag:
+        description: Optional tag name (e.g. v3.4.1). Defaults to v<pubspec-version>.
+        type: string
+        default: ''
+      include_debug:
+        description: Also build and upload the debug arm64 APK
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: android-apk-release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+
+jobs:
+  build-and-release:
+    name: Build, Test & Release Android APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: 1.92.0
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version and release mode
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          base_version="$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)\+[0-9]+.*/\1/p' app/pubspec.yaml)"
+          base_build="$(sed -nE 's/^version: *[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?\+([0-9]+).*/\2/p' app/pubspec.yaml)"
+          test -n "$base_version" || { echo "::error::Could not parse version from app/pubspec.yaml"; exit 1; }
+
+          # Strictly increasing version code across all builds (fits Android & tool/version.dart 0..65535).
+          version_code="$((base_build + GITHUB_RUN_NUMBER))"
+
+          is_release="false"
+          release_tag=""
+          version_name="$base_version"
+
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            is_release="true"
+            release_tag="$GITHUB_REF_NAME"
+            version_name="${release_tag#v}"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "${{ inputs.publish_release }}" == "true" ]]; then
+            is_release="true"
+            if [[ -n "${{ inputs.release_tag }}" ]]; then
+              release_tag="${{ inputs.release_tag }}"
+              version_name="${release_tag#v}"
+            else
+              release_tag="v$base_version"
+            fi
+          fi
+
+          # Detect Android module from settings.gradle.kts.
+          module="$(sed -nE 's/.*include\(":([^"]+)"\).*/\1/p' app/android/settings.gradle.kts | head -n 1)"
+          module="${module:-app}"
+
+          # Avoid duplicate releases for the same tag.
+          skip_release="false"
+          if [[ "$is_release" == "true" ]]; then
+            if GH_TOKEN="${{ github.token }}" gh release view "$release_tag" > /dev/null 2>&1; then
+              echo "::notice::GitHub Release $release_tag already exists; skipping duplicate release publish."
+              skip_release="true"
+            fi
+          fi
+
+          echo "base_version=$base_version" >> "$GITHUB_OUTPUT"
+          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
+          echo "is_release=$is_release" >> "$GITHUB_OUTPUT"
+          echo "skip_release=$skip_release" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "module=$module" >> "$GITHUB_OUTPUT"
+          echo "build_date=$(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          echo "Version: $version_name ($version_code), module=:$module, is_release=$is_release, tag=${release_tag:-none}"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('app/android/**/*.gradle*', 'app/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Cache Cargo registry and git dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ runner.os }}-${{ hashFiles('native/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+
+      - name: Install Rust 1.92.0 with Android targets
+        run: |
+          rustup toolchain install 1.92.0 --profile minimal \
+            --target armv7-linux-androideabi \
+            --target aarch64-linux-android \
+            --target x86_64-linux-android
+
+      - name: Install pinned Flutter SDK
+        shell: pwsh
+        run: |
+          $version = (Get-Content app/.fvmrc -Raw | ConvertFrom-Json).flutter
+          git clone --depth 1 --branch $version https://github.com/flutter/flutter.git "$env:RUNNER_TEMP/flutter"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP/flutter/bin" >> $env:GITHUB_PATH
+
+      - name: Install Android SDK components
+        shell: bash
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'platform-tools' \
+            'platforms;android-36' \
+            'build-tools;36.0.0' \
+            'ndk;28.2.13676358' \
+            'cmake;3.22.1'
+
+      - name: Sync release version across project files
+        shell: bash
+        run: |
+          dart tool/version.dart "${{ steps.meta.outputs.version_name }}+${{ steps.meta.outputs.version_code }}"
+          dart tool/version.dart --check
+
+      - name: Validate Gradle wrapper configuration
+        shell: bash
+        run: |
+          test -f app/android/gradle/wrapper/gradle-wrapper.properties
+          grep -q '^distributionUrl=https\\://services\.gradle\.org/distributions/gradle-' app/android/gradle/wrapper/gradle-wrapper.properties
+          echo "Gradle wrapper URL verified:"
+          grep '^distributionUrl=' app/android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Configure APK signing (if secrets are available)
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEYSTORE_B64" && -n "$KEYSTORE_PASS" && -n "$KEY_ALIAS" && -n "$KEY_PASS" ]]; then
+            keystore_path="$RUNNER_TEMP/release.keystore"
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$keystore_path"
+            chmod 600 "$keystore_path"
+            cat > app/android/key.properties <<EOF
+          storeFile=$keystore_path
+          storePassword=$KEYSTORE_PASS
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASS
+          EOF
+            chmod 600 app/android/key.properties
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing configured using repository secrets."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Signing secrets are not fully configured; APKs will use development signing and will not be marked as officially signed."
+          fi
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path native/Cargo.toml --workspace --locked
+
+      - name: Run Flutter analyzer and tests
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze --no-pub
+          flutter test --no-pub test/android_ui_test.dart test/update_check_test.dart
+
+      - name: Build and verify Android APKs
+        shell: pwsh
+        run: |
+          $argsList = @('-AndroidSdk', $env:ANDROID_HOME)
+          if ('${{ steps.signing.outputs.signed }}' -ne 'true') {
+            $argsList += '-AllowDevelopmentSigning'
+          }
+          if ('${{ github.event_name }}' -ne 'workflow_dispatch' -or '${{ inputs.include_debug }}' -eq 'true') {
+            $argsList += '-IncludeDebug'
+          }
+          & ./tool/build_android.ps1 @argsList
+
+      - name: Run Android unit tests
+        working-directory: app/android
+        run: bash ./gradlew :${{ steps.meta.outputs.module }}:testReleaseUnitTest -Ptarget-platform=android-arm,android-arm64,android-x64
+
+      - name: Stage APKs, checksums, and build info
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          V="${{ steps.meta.outputs.version_name }}"
+          CODE="${{ steps.meta.outputs.version_code }}"
+          TAG="${{ steps.meta.outputs.release_tag }}"
+          LABEL="${TAG:-v$V-dev.${{ github.run_number }}}"
+          SIGNED="${{ steps.signing.outputs.signed }}"
+          src="dist/$V/android"
+          out="release-assets"
+          rm -rf "$out"
+          mkdir -p "$out"
+
+          # Verify universal release APK exists and copy with versioned release names.
+          test -f "$src/ChessPilot-$V-android-universal.apk" || { echo "::error::Universal release APK missing"; exit 1; }
+          cp "$src/ChessPilot-$V-android-universal.apk" "$out/ChessPilot-$LABEL-release.apk"
+          cp "$src/ChessPilot-$V-android-arm64.apk" "$out/ChessPilot-$LABEL-arm64.apk"
+          cp "$src/ChessPilot-$V-android-armv7.apk" "$out/ChessPilot-$LABEL-armv7.apk"
+          cp "$src/ChessPilot-$V-android-x86_64.apk" "$out/ChessPilot-$LABEL-x86_64.apk"
+
+          if [[ -f "$src/ChessPilot-$V-android-debug-arm64.apk" ]]; then
+            cp "$src/ChessPilot-$V-android-debug-arm64.apk" "$out/ChessPilot-$LABEL-debug-arm64.apk"
+          fi
+
+          # Inspect APK metadata and signature.
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          apk_info="$("$bt/aapt" dump badging "$out/ChessPilot-$LABEL-release.apk" | grep '^package:')"
+          echo "$apk_info"
+          "$bt/apksigner" verify --verbose "$out/ChessPilot-$LABEL-release.apk" > /dev/null
+          cert_digest="$("$bt/apksigner" verify --print-certs "$out/ChessPilot-$LABEL-release.apk" | sed -nE 's/^Signer #1 certificate SHA-256 digest: //p')"
+
+          # Generate SHA256 checksums.
+          (cd "$out" && sha256sum *.apk > SHA256SUMS.txt)
+
+          # Generate build-info.txt.
+          cat > "$out/build-info.txt" <<EOF
+          App: ChessPilot Android (Simplified Auto Mode, Stockfish-only)
+          Version: $V ($CODE)
+          Label: $LABEL
+          Commit: $GITHUB_SHA
+          Branch/Ref: $GITHUB_REF
+          Build Date: ${{ steps.meta.outputs.build_date }}
+          Workflow Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          Signed with publisher keystore: $SIGNED
+          Signer SHA-256: $cert_digest
+          Package Info: $apk_info
+          EOF
+
+          # Generate release notes automatically from Git commits.
+          prev_tag="$(git tag --sort=-creatordate --list 'v*' | grep -v "^${TAG}$" | head -n 1 || true)"
+          if [[ -n "$prev_tag" ]]; then
+            changes="$(git log "${prev_tag}..HEAD" --pretty=format:'- %s (%h)' --no-merges)"
+          else
+            changes="$(git log -n 20 --pretty=format:'- %s (%h)' --no-merges)"
+          fi
+
+          signing_note="Signed with the repository release keystore."
+          if [[ "$SIGNED" != "true" ]]; then
+            signing_note="Development-signed build (repository signing secrets were not configured)."
+          fi
+
+          cat > "$out/RELEASE_NOTES.md" <<EOF
+          ## ChessPilot Android $LABEL
+
+          - **Version:** \`$V\` (build \`$CODE\`)
+          - **Build Date:** ${{ steps.meta.outputs.build_date }}
+          - **Commit:** \`${{ steps.meta.outputs.short_sha }}\`
+          - **Signing:** $signing_note
+          - **Supported Android Versions:** Android 7.0+ (API 24–36; Android 10+ recommended)
+
+          ### Key Features
+          - **Permanent AUTO pawn-color detection** — automatically detects White/Black at the bottom and re-detects for each new game.
+          - **Two-button floating overlay** — compact dark Material \`START\` and \`STOP\` controls only.
+          - **Stockfish-only engine** — bundled Stockfish 19 (ARM64 dotprod/baseline, ARMv7, x86_64).
+          - **Explicit workflow state machine** — \`IDLE → INITIALIZING → DETECTING_BOARD → DETECTING_COLOR → READY → ANALYZING → VALIDATING_MOVE → EXECUTING_MOVE → WAITING_FOR_OPPONENT\`, with instant \`STOP → IDLE\`.
+          - **APK-only distribution** — universal, \`arm64\`, \`armv7\`, and \`x86_64\` APKs.
+
+          ### Changes
+          $changes
+
+          ### Installation
+          1. Download \`ChessPilot-$LABEL-arm64.apk\` (most modern Android phones) or \`ChessPilot-$LABEL-release.apk\` (universal).
+          2. Install the APK on your device.
+          3. Enable **ChessPilot touch control** in Android Settings → Accessibility.
+             *(If Android shows "Restricted setting", open App Info → ⋮ → Allow restricted settings.)*
+          4. Grant **Floating overlay** permission and start **Screen sharing** for your board.
+
+          ### Known Limitations
+          - Apps that enable \`FLAG_SECURE\` block screen capture on Android (no workaround on non-rooted devices).
+          - Android-only build; no iOS build is provided.
+
+          ### SHA-256 Checksums
+          \`\`\`
+          $(cat "$out/SHA256SUMS.txt")
+          \`\`\`
+          EOF
+
+          ls -lh "$out"
+
+      - name: Upload APK build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChessPilot-Android-APK-${{ steps.meta.outputs.version_name }}-b${{ steps.meta.outputs.version_code }}
+          path: release-assets/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.is_release == 'true' && steps.meta.outputs.skip_release == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.release_tag }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          # Ensure tag exists when triggered manually via workflow_dispatch.
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "ChessPilot Android $TAG"
+            git push origin "refs/tags/$TAG"
+          fi
+          flags=(--title "ChessPilot Android $TAG" --notes-file release-assets/RELEASE_NOTES.md)
+          if [[ "$SIGNED" != "true" ]]; then
+            flags+=(--prerelease)
+          else
+            flags+=(--latest)
+          fi
+          gh release create "$TAG" \
+            release-assets/*.apk \
+            release-assets/SHA256SUMS.txt \
+            release-assets/build-info.txt \
+            "${flags[@]}"
+
+      - name: Clean up signing material
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/release.keystore" app/android/key.properties
