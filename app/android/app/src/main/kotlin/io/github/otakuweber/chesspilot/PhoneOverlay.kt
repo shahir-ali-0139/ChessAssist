@@ -323,9 +323,9 @@ class PhoneOverlay(private val service: AccessibilityService) {
         val control = ImageButton(service).apply {
             minimumWidth = dp(BUBBLE_SIZE_DP)
             minimumHeight = dp(BUBBLE_SIZE_DP)
-            setPadding(dp(7), dp(7), dp(7), dp(7))
+            setPadding(dp(2), dp(2), dp(2), dp(2))
             scaleType = ImageView.ScaleType.FIT_CENTER
-            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            imageTintList = null
             stateListAnimator = null
             elevation = 0f
             background = RippleDrawable(
@@ -474,17 +474,25 @@ class PhoneOverlay(private val service: AccessibilityService) {
 
     private fun updateBubble(active: Boolean, hasError: Boolean, dotColor: Int) {
         bubble?.apply {
-            setImageDrawable(if (active) stopIcon else bubbleLogo)
+            if (active) {
+                setImageDrawable(stopIcon)
+                imageTintList = ColorStateList.valueOf(Color.WHITE)
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+            } else {
+                setImageDrawable(bubbleLogo)
+                imageTintList = null
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+            }
             contentDescription = if (active) "Stop ChessPilot" else "Expand ChessPilot controls"
             val fill = when {
                 active -> Color.rgb(170, 44, 42)
                 hasError -> Color.rgb(110, 56, 48)
-                else -> Color.rgb(42, 92, 54)
+                else -> Color.rgb(17, 22, 36)
             }
             backgroundTintList = buttonTint(fill)
             (root.background as? GradientDrawable)?.setStroke(
                 dp(2),
-                if (active || hasError) dotColor else Color.rgb(76, 148, 92),
+                if (active || hasError) dotColor else Color.rgb(245, 196, 94),
             )
         }
         if (expanded) {
