@@ -62,4 +62,4 @@ IDLE → INITIALIZING → DETECTING_BOARD → DETECTING_COLOR → READY
   - Floating overlay permission status
   - Touch control service status
   - Direct **Diagnostics & logs** button
-- Move mode (`Drag` / `Click`) and screenshot delay controls remain available directly on Android.
+- Move mode is permanently **Click** (tap-to-move; Drag option removed). Screenshot delay controls remain available directly on Android.

@@ -318,11 +318,18 @@ impl Session {
                 .ok_or("Delay must be between 0 and 1")?;
         }
         if let Some(value) = args.get("mode") {
-            settings.move_mode = match value.as_str() {
-                Some("drag") => MoveMode::Drag,
-                Some("click") => MoveMode::Click,
-                _ => return Err("Expected drag or click mode".into()),
-            };
+            if cfg!(target_os = "android") {
+                settings.move_mode = match value.as_str() {
+                    Some("click") => MoveMode::Click,
+                    _ => return Err("Drag mode is disabled; Android always uses click mode".into()),
+                };
+            } else {
+                settings.move_mode = match value.as_str() {
+                    Some("drag") => MoveMode::Drag,
+                    Some("click") => MoveMode::Click,
+                    _ => return Err("Expected drag or click mode".into()),
+                };
+            }
         }
         if let Some(value) = args.get("kingside") {
             settings.kingside = value.as_bool().ok_or("Expected kingside boolean")?;
@@ -853,7 +860,7 @@ impl Session {
                             ),
                         };
                     use crate::controller::{self, Automation, Perception};
-                    let (settings, color, auto_color, position, human, rating) = {
+                    let (mut settings, color, auto_color, position, human, rating) = {
                         let state = lock(&session.state);
                         if session.generation.load(Ordering::Acquire) != id {
                             return Ok(());
@@ -867,6 +874,9 @@ impl Session {
                             state.rating,
                         )
                     };
+                    if cfg!(target_os = "android") {
+                        settings.move_mode = MoveMode::Click;
+                    }
                     let mut vision = lock(&session.vision);
                     let (capture, mut input) = crate::desktop::open()?;
                     let mut source = Perception {

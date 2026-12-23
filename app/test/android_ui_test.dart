@@ -12,7 +12,7 @@ class FakeAndroidController extends PilotController {
     state = {
       'depth': 10,
       'delay': 0.4,
-      'mode': 'drag',
+      'mode': 'click',
       'kingside': true,
       'queenside': true,
       'color': null,
@@ -111,8 +111,9 @@ void main() {
       expect(find.text('Diagnostics & logs'), findsOneWidget);
       expect(find.text('IDLE'), findsOneWidget);
 
-      // Stockfish-only: secondary engine selector (Maia) is removed.
+      // Stockfish-only & Click-only: Maia and Drag options are removed.
       expect(find.text('Maia'), findsNothing);
+      expect(find.text('Drag'), findsNothing);
       await tester.scrollUntilVisible(
         find.text('Stockfish Depth:'),
         200,

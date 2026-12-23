@@ -189,7 +189,6 @@ class _PilotControlsState extends State<PilotControls> {
     'b' => 'AUTO · Black at bottom',
     _ => 'AUTO · Detects automatically',
   };
-  String get mode => controller.state!['mode'] as String;
   int get depth => controller.state!['depth'] as int;
   double get delay => (controller.state!['delay'] as num).toDouble();
   bool get kingside => controller.state!['kingside'] as bool;
@@ -562,7 +561,7 @@ class _PilotControlsState extends State<PilotControls> {
         title: const Text('Touch control for chess moves'),
         content: const SingleChildScrollView(
           child: Text(
-            'ChessPilot uses Android Accessibility to tap and drag chess pieces when you start Play or Auto. '
+            'ChessPilot uses Android Accessibility to tap chess pieces (Click mode) when you start automatic play. '
             'The touch service does not read accessibility window text.\n\n'
             'Screen sharing is a separate permission. Captured images are processed on your device. '
             'Stop pauses moves; Exit also ends screen sharing.\n\n'
@@ -779,7 +778,7 @@ class _PilotControlsState extends State<PilotControls> {
             const SizedBox(height: 6),
             Text(
               !touch
-                  ? 'Allow ChessPilot to tap and drag chess pieces in permitted practice or bot games. Turn on ChessPilot touch control in Android Accessibility.'
+                  ? 'Allow ChessPilot to tap chess pieces (Click mode) in permitted practice or bot games. Turn on ChessPilot touch control in Android Accessibility.'
                   : ready
                   ? 'Switch to your board and use the floating START / STOP toggle button.'
                   : preparing
@@ -1109,23 +1108,10 @@ class _PilotControlsState extends State<PilotControls> {
             _engineControl(),
             const Divider(height: 26),
             _delayControl(),
-            const SizedBox(height: 16),
-            const Text('Move Mode:', style: TextStyle(fontSize: 14)),
-            const SizedBox(height: 8),
-            SegmentedButton<String>(
-              style: SegmentedButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(5),
-                ),
-                minimumSize: const Size(0, 40),
-              ),
-              segments: const [
-                ButtonSegment(value: 'drag', label: Text('Drag')),
-                ButtonSegment(value: 'click', label: Text('Click')),
-              ],
-              selected: {mode},
-              onSelectionChanged: (value) =>
-                  controller.configure({'mode': value.single}),
+            const SizedBox(height: 12),
+            const Text(
+              'Move Mode: Click (tap-to-move)',
+              style: TextStyle(fontSize: 13, color: Colors.white70),
             ),
           ] else ...[
             Row(
@@ -1209,23 +1195,10 @@ class _PilotControlsState extends State<PilotControls> {
             if (controller.isAndroid) ...[
               const Divider(height: 24),
               _delayControl(),
-              const SizedBox(height: 12),
-              const Text('Move Mode:', style: TextStyle(fontSize: 14)),
-              const SizedBox(height: 8),
-              SegmentedButton<String>(
-                style: SegmentedButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  minimumSize: const Size(0, 42),
-                ),
-                segments: const [
-                  ButtonSegment(value: 'drag', label: Text('Drag')),
-                  ButtonSegment(value: 'click', label: Text('Click')),
-                ],
-                selected: {mode},
-                onSelectionChanged: (value) =>
-                    controller.configure({'mode': value.single}),
+              const SizedBox(height: 10),
+              const Text(
+                'Move Mode: Click (tap-to-move)',
+                style: TextStyle(fontSize: 13, color: Colors.white70),
               ),
             ],
           ],
@@ -1265,9 +1238,6 @@ class _PilotControlsState extends State<PilotControls> {
                     play();
                   },
                   const SingleActivator(LogicalKeyboardKey.keyA): toggleAuto,
-                  const SingleActivator(LogicalKeyboardKey.keyD): () {
-                    if (color == null) controller.configure({'mode': 'drag'});
-                  },
                   const SingleActivator(LogicalKeyboardKey.keyC): () {
                     if (color == null) controller.configure({'mode': 'click'});
                   },

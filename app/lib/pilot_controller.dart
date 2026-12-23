@@ -63,8 +63,8 @@ class PilotController extends ChangeNotifier {
       state = connected['state'] as Map<String, dynamic>;
       _resources = connected['resources'] as Map<String, dynamic>;
       platformState = connected['platform'] as Map<String, dynamic>;
-      if (state!['auto_color'] != true) {
-        command('configure', {'color': 'auto'});
+      if (state!['auto_color'] != true || state!['mode'] != 'click') {
+        command('configure', {'color': 'auto', 'mode': 'click'});
       }
       if (initializeEngine &&
           state!['engine_ready'] != true &&
@@ -128,8 +128,9 @@ class PilotController extends ChangeNotifier {
 
   void configure(Map<String, dynamic> values) {
     final next = <String, dynamic>{...values};
-    // Enforce Stockfish as the only engine.
+    // Enforce Stockfish as the only engine and Click as the only move mode.
     if (next.containsKey('engine')) next['engine'] = 'stockfish';
+    if (next.containsKey('mode')) next['mode'] = 'click';
     // Android permanently enforces AUTO pawn-color detection.
     if (isAndroid && next.containsKey('color')) next['color'] = 'auto';
     command('configure', next);

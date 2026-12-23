@@ -16,8 +16,8 @@ pub const BOARD_DETECTION_CONFIDENCE: f32 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MoveMode {
-    #[default]
     Drag,
+    #[default]
     Click,
 }
 
@@ -34,7 +34,7 @@ impl Default for Settings {
         Self {
             depth: DEFAULT_DEPTH,
             screenshot_delay: DEFAULT_SCREENSHOT_DELAY,
-            move_mode: MoveMode::Drag,
+            move_mode: MoveMode::Click,
             kingside: false,
             queenside: false,
         }
