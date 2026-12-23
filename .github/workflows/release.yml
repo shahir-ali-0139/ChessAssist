@@ -1,16 +1,20 @@
 name: Publish release
 
-# Push a tag such as v3.2.0 (matching app/pubspec.yaml) to publish a release. The job
-# reuses the packages that the "Rust and Flutter desktop" workflow already built and
-# tested for main, re-signs the Android APKs with the maintainer key so they update
-# earlier releases, checks everything, and publishes the notes in docs/releases/.
+# Push a tag such as v3.4.0 (matching app/pubspec.yaml) to publish an Android APK release.
+# Reuses the APKs already built and tested by native.yml, verifies them, and publishes
+# the release notes in docs/releases/.
+#
+# To enable production keystore re-signing later, add repository secrets
+# ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
+# (and optionally ANDROID_CERT_SHA256) in GitHub Settings -> Secrets and variables -> Actions,
+# then re-add the apksigner step before "Check the Android packages".
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to publish, for example v3.2.0
+        description: Existing tag to publish, for example v3.4.0
         required: true
 
 permissions:
@@ -28,8 +32,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag || github.ref_name }}
-      # Optional pinned certificate digest for update continuity across releases.
-      ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,13 +49,11 @@ jobs:
       - name: Find the tested main build for this tag
         id: build
         run: |
-          # Newest successful main build whose commit is this tag or an ancestor, with no
-          # build-relevant change in between (later docs-only commits are fine).
           tag_sha="$(git rev-parse HEAD)"
           for row in $(gh run list --workflow native.yml --branch main --status success --limit 30 --json databaseId,headSha --jq '.[]|"\(.databaseId):\(.headSha)"'); do
             id="${row%%:*}"; sha="${row#*:}"
             git merge-base --is-ancestor "$sha" "$tag_sha" || continue
-            changed="$(git diff --name-only "$sha" "$tag_sha" | grep -E '^(app/|native/|tool/|packaging/|assets/|engine_config\.txt$|LICENSE$|\.gitattributes$|\.github/workflows/native\.yml$)' || true)"
+            changed="$(git diff --name-only "$sha" "$tag_sha" | grep -E '^(app/|native/|tool/|assets/|engine_config\.txt$|LICENSE$|\.gitattributes$|\.github/workflows/native\.yml$)' || true)"
             if [ -z "$changed" ]; then
               artifacts="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '[.artifacts[]|select(.expired|not)|.name]|join(" ")')"
               case " $artifacts " in *" ChessPilot-android-candidates "*) ;; *) continue ;; esac
@@ -77,47 +77,27 @@ jobs:
         env:
           V: ${{ steps.version.outputs.version }}
         run: |
-          mkdir -p out apk-in signed
-          pick() { # exactly one file with this name, copied to out/ under the release name
+          mkdir -p out apk-in
+          pick() {
             found="$(find dl -type f -name "$1")"
             test "$(printf '%s\n' "$found" | grep -c .)" = 1 || { echo "::error::Expected one $1, found: $found"; exit 1; }
             cp "$found" "$2/${3:-$1}"
           }
-          # Collect Android APK packages only.
           for abi in armv7 arm64 x86_64 universal; do pick "ChessPilot-$V-android-$abi.apk" apk-in; done
           debug_apk="$(find dl -type f -name "ChessPilot-$V-android-debug-arm64.apk" | head -n 1 || true)"
           if [ -n "$debug_apk" ]; then cp "$debug_apk" "out/ChessPilot-$V-Android-debug-arm64.apk"; fi
 
-      - name: Sign the Android packages with the maintainer key
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        run: |
-          test -n "$KEYSTORE_BASE64" || { echo "::error::ANDROID_KEYSTORE_BASE64 secret is not set"; exit 1; }
-          keystore="$RUNNER_TEMP/release.keystore"
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
-          for apk in apk-in/*.apk; do
-            apksigner sign --ks "$keystore" --ks-pass env:KEYSTORE_PASSWORD --ks-key-alias "$KEY_ALIAS" \
-              --key-pass env:KEYSTORE_PASSWORD --out "signed/$(basename "$apk")" "$apk"
-            cert="$(apksigner verify --print-certs "signed/$(basename "$apk")" | sed -nE 's/^Signer #1 certificate SHA-256 digest: //p')"
-            if [ -n "$ANDROID_CERT_SHA256" ]; then
-              test "$cert" = "$ANDROID_CERT_SHA256" || { echo "::error::$(basename "$apk") has certificate $cert"; exit 1; }
-            fi
-          done
-          rm -f "$keystore" signed/*.idsig
-
       - name: Check the Android packages
         shell: pwsh
-        run: ./tool/test_android_packages.ps1 -Directory signed -AndroidSdk $env:ANDROID_HOME
+        run: ./tool/test_android_packages.ps1 -Directory apk-in -AndroidSdk $env:ANDROID_HOME
 
       - name: Give the Android packages their release names
         env:
           V: ${{ steps.version.outputs.version }}
         run: |
-          cp "signed/ChessPilot-$V-android-universal.apk" "out/ChessPilot-$V-Android.apk"
+          cp "apk-in/ChessPilot-$V-android-universal.apk" "out/ChessPilot-$V-Android.apk"
           for abi in arm64 armv7 x86_64; do
-            cp "signed/ChessPilot-$V-android-$abi.apk" "out/ChessPilot-$V-Android-$abi.apk"
+            cp "apk-in/ChessPilot-$V-android-$abi.apk" "out/ChessPilot-$V-Android-$abi.apk"
           done
 
       - name: Publish
@@ -128,7 +108,6 @@ jobs:
           tail -n +2 "docs/releases/$V.md" | sed '1{/^$/d}' > notes.md
           ls -l out
           if gh release view "$TAG" > /dev/null 2>&1; then
-            # Replace the release's files with exactly this set.
             for old in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
               [ -e "out/$old" ] || gh release delete-asset "$TAG" "$old" --yes
             done
