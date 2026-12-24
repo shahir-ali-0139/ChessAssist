@@ -465,7 +465,7 @@ class _PilotControlsState extends State<PilotControls> {
                 content: Text(
                   controller.isAndroid
                       ? 'Pawn color is permanently AUTO. ChessAssist automatically detects whether White or Black is at the bottom of your board and re-detects it for each new game.\n\nEnable touch control, grant floating overlay permission, and share your entire display.\n\nSwitch to your chessboard and expand the floating bubble for the single START / STOP toggle button:\n• START — detects board & color, analyzes with Stockfish, executes validated moves, and keeps tracking opponent replies until the match ends.\n• STOP — switches instantly from START while running; tap to cancel pending work, preserve game state, and switch back to START.'
-                      : 'Color screen\nF — find my color from the board (Auto)\nW / B — White / Black\nD / C — drag / click moves\n↑ / ↓ — screenshot delay\n\nWhile playing\nP — play next move\nA — Auto play on / off (start on your turn)\nK / Q — kingside / queenside castling\nEsc — stop and go back to the color screen\n\nAnywhere\n← / → — depth (Stockfish) or rating (Maia)\n\nWithout clicking ChessPilot first\n${Platform.isMacOS ? '⌥⇧P / ⌥⇧A / ⌥⇧S' : 'Alt+Shift+P / A / S'} — play next move / Auto on or off / stop${controller.hotkeyProblem == null ? '' : '\n\n${controller.hotkeyProblem}'}',
+                      : 'Color screen\nF — find my color from the board (Auto)\nW / B — White / Black\nD / C — drag / click moves\n\nWhile playing\nP — play next move\nA — Auto play on / off (start on your turn)\nK / Q — kingside / queenside castling\nEsc — stop and go back to the color screen\n\nAnywhere\n← / → — depth (Stockfish) or rating (Maia)\n\nWithout clicking ChessPilot first\n${Platform.isMacOS ? '⌥⇧P / ⌥⇧A / ⌥⇧S' : 'Alt+Shift+P / A / S'} — play next move / Auto on or off / stop${controller.hotkeyProblem == null ? '' : '\n\n${controller.hotkeyProblem}'}',
                 ),
                 actions: [
                   TextButton(
@@ -983,64 +983,15 @@ class _PilotControlsState extends State<PilotControls> {
                 ),
               ),
               const SizedBox(height: 2),
-              const Text(
-                'Full Grandmaster strength · auto-tuned for this device.',
-                style: TextStyle(fontSize: 11, color: Color(0xffaeb3a4)),
+              Text(
+                'Delay: ${delay.toStringAsFixed(2)} s (adaptive) · Click mode · GM strength',
+                style: const TextStyle(fontSize: 11, color: Color(0xffaeb3a4)),
               ),
             ],
           ),
         ),
       ],
     ),
-  );
-
-  Widget _delayControl() => Wrap(
-    alignment: WrapAlignment.spaceBetween,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    spacing: 12,
-    runSpacing: 8,
-    children: [
-      const Text('Screenshot delay', style: TextStyle(fontSize: 14)),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: const Color(0xff2c3529),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: 'Decrease screenshot delay',
-              icon: const Icon(Icons.remove, size: 16),
-              visualDensity: controller.isAndroid
-                  ? VisualDensity.standard
-                  : VisualDensity.compact,
-              onPressed: delay <= 0
-                  ? null
-                  : () => controller.configure({
-                      'delay': ((delay * 10).round() - 1) / 10,
-                    }),
-            ),
-            Text(
-              '${delay.toStringAsFixed(1)} s',
-              style: const TextStyle(fontSize: 13),
-            ),
-            IconButton(
-              tooltip: 'Increase screenshot delay',
-              icon: const Icon(Icons.add, size: 16),
-              visualDensity: controller.isAndroid
-                  ? VisualDensity.standard
-                  : VisualDensity.compact,
-              onPressed: delay >= 1
-                  ? null
-                  : () => controller.configure({
-                      'delay': ((delay * 10).round() + 1) / 10,
-                    }),
-            ),
-          ],
-        ),
-      ),
-    ],
   );
 
   Widget _moveStatus() {
@@ -1200,13 +1151,6 @@ class _PilotControlsState extends State<PilotControls> {
             ),
             const SizedBox(height: 18),
             _engineControl(),
-            const Divider(height: 26),
-            _delayControl(),
-            const SizedBox(height: 12),
-            const Text(
-              'Move Mode: Click (tap-to-move)',
-              style: TextStyle(fontSize: 13, color: Colors.white70),
-            ),
           ] else ...[
             Row(
               children: [
@@ -1286,15 +1230,6 @@ class _PilotControlsState extends State<PilotControls> {
             _moveStatus(),
             const Divider(height: 26),
             _engineControl(),
-            if (controller.isAndroid) ...[
-              const Divider(height: 24),
-              _delayControl(),
-              const SizedBox(height: 10),
-              const Text(
-                'Move Mode: Click (tap-to-move)',
-                style: TextStyle(fontSize: 13, color: Colors.white70),
-              ),
-            ],
           ],
         ],
       ),
@@ -1334,20 +1269,6 @@ class _PilotControlsState extends State<PilotControls> {
                   const SingleActivator(LogicalKeyboardKey.keyA): toggleAuto,
                   const SingleActivator(LogicalKeyboardKey.keyC): () {
                     if (color == null) controller.configure({'mode': 'click'});
-                  },
-                  const SingleActivator(LogicalKeyboardKey.arrowUp): () {
-                    if (color == null) {
-                      controller.configure({
-                        'delay': ((delay * 10).round() + 1).clamp(0, 10) / 10,
-                      });
-                    }
-                  },
-                  const SingleActivator(LogicalKeyboardKey.arrowDown): () {
-                    if (color == null) {
-                      controller.configure({
-                        'delay': ((delay * 10).round() - 1).clamp(0, 10) / 10,
-                      });
-                    }
                   },
                   const SingleActivator(LogicalKeyboardKey.keyK): () {
                     if (color != null) {

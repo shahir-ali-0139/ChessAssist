@@ -73,6 +73,18 @@ pub fn adaptive_device_depth() -> u32 {
     }
 }
 
+/// Computes an adaptive post-move screenshot delay (seconds) balanced for this device.
+pub fn adaptive_device_delay() -> f64 {
+    let info = crate::cpu::detect();
+    let dotprod = info.features.contains("dotprod");
+    match (info.cores, dotprod) {
+        (8.., true) => 0.25,
+        (6.., _) | (4.., true) => 0.35,
+        (4.., false) => 0.45,
+        _ => 0.60,
+    }
+}
+
 /// Adjusts Grandmaster depth dynamically by game phase: strong and responsive in openings,
 /// full base depth in middlegames, and even deeper in low-piece endgames.
 pub fn adaptive_depth_for_fen(base_depth: u32, fen: Option<&str>) -> u32 {
@@ -95,6 +107,7 @@ impl Default for State {
         let mut settings = Settings::default();
         if auto_color {
             settings.depth = adaptive_device_depth();
+            settings.screenshot_delay = adaptive_device_delay();
         }
         Self {
             settings,
@@ -350,10 +363,14 @@ impl Session {
             }
         }
         if let Some(value) = args.get("delay") {
-            settings.screenshot_delay = value
-                .as_f64()
-                .filter(|n| n.is_finite() && (0.0..=1.0).contains(n))
-                .ok_or("Delay must be between 0 and 1")?;
+            if cfg!(target_os = "android") {
+                settings.screenshot_delay = adaptive_device_delay();
+            } else {
+                settings.screenshot_delay = value
+                    .as_f64()
+                    .filter(|n| n.is_finite() && (0.0..=1.0).contains(n))
+                    .ok_or("Delay must be between 0 and 1")?;
+            }
         }
         if let Some(value) = args.get("mode") {
             if cfg!(target_os = "android") {
@@ -1039,6 +1056,7 @@ impl Session {
                         //    overlay-blocking errors directly.
                         let base_depth = adaptive_device_depth();
                         let mut active_settings = settings.clone();
+                        active_settings.screenshot_delay = adaptive_device_delay();
                         let mut current_pos = position;
                         let mut last_our_move_fen: Option<String> = None;
                         let mut consecutive_mismatch: u32 = 0;
@@ -2021,6 +2039,11 @@ mod tests {
         assert!(!lock(&session.state).history_valid);
         assert!(lock(&session.state).settings.kingside);
         assert!(lock(&session.state).settings.queenside);
+    }
+    #[test]
+    fn adaptive_device_delay_stays_within_safe_bounds() {
+        let delay = adaptive_device_delay();
+        assert!((0.25..=0.60).contains(&delay), "unexpected delay: {delay}");
     }
     #[test]
     fn adaptive_depth_balances_opening_middlegame_and_endgame() {

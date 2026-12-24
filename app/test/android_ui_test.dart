@@ -116,16 +116,23 @@ void main() {
       expect(find.text('Diagnostics & logs'), findsOneWidget);
       expect(find.text('IDLE'), findsOneWidget);
 
-      // Stockfish-only, Click-only, Adaptive depth: Maia, Drag, and manual slider removed.
+      // Stockfish-only, Click-only, Adaptive depth & delay: no manual settings remain.
       expect(find.text('Maia'), findsNothing);
       expect(find.text('Drag'), findsNothing);
       expect(find.byType(Slider), findsNothing);
+      expect(find.text('Screenshot delay'), findsNothing);
+      expect(find.byTooltip('Decrease screenshot delay'), findsNothing);
+      expect(find.byTooltip('Increase screenshot delay'), findsNothing);
       await tester.scrollUntilVisible(
         find.textContaining('Adaptive'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.textContaining('Adaptive'), findsOneWidget);
+      expect(
+        find.textContaining('Delay: 0.40 s (adaptive)'),
+        findsOneWidget,
+      );
 
       // Granting overlay permission invokes the native action.
       await tester.ensureVisible(
