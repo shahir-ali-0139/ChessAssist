@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'pilot_controller.dart';
 import 'update_check.dart';
@@ -24,9 +25,10 @@ class UpdateDialog extends StatefulWidget {
   State<UpdateDialog> createState() => _UpdateDialogState();
 }
 
-enum _Stage { ready, downloading, installing, failed }
+enum _Stage { ready, downloading, permissionRequired, installing, failed }
 
-class _UpdateDialogState extends State<UpdateDialog> {
+class _UpdateDialogState extends State<UpdateDialog>
+    with WidgetsBindingObserver {
   _Stage stage = _Stage.ready;
   double progress = 0;
   String? problem;
@@ -36,7 +38,99 @@ class _UpdateDialogState extends State<UpdateDialog> {
 
   UpdateInfo get update => widget.update;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        stage == _Stage.permissionRequired &&
+        widget.controller.isAndroid &&
+        downloaded != null &&
+        asset != null) {
+      _checkPermissionAndInstall();
+    }
+  }
+
+  Future<void> _checkPermissionAndInstall() async {
+    final allowed = await widget.controller.canInstallUpdates();
+    if (!mounted) return;
+    if (allowed) {
+      await _installDownloaded();
+    }
+  }
+
+  Future<void> _installDownloaded() async {
+    final file = downloaded;
+    final currentAsset = asset;
+    if (file == null || currentAsset == null) {
+      await start();
+      return;
+    }
+    setState(() {
+      stage = _Stage.installing;
+      problem = null;
+    });
+    try {
+      if (widget.controller.isAndroid) {
+        final allowed = await widget.controller.canInstallUpdates();
+        if (!mounted) return;
+        if (!allowed) {
+          setState(() => stage = _Stage.permissionRequired);
+          return;
+        }
+        await widget.controller.installUpdate(file, currentAsset.sha256);
+        if (mounted) Navigator.of(context).pop();
+        return;
+      }
+      await widget.controller.installUpdate(file, currentAsset.sha256);
+      // The installer waits for ChessAssist to close, then reopens the new version.
+      // Never wait forever: the installer is already waiting for ChessAssist to exit.
+      await widget.controller
+          .close()
+          .timeout(const Duration(seconds: 5))
+          .catchError((Object _) {});
+      exit(0);
+    } on PlatformException catch (error) {
+      if (error.code == 'install_permission_required') {
+        if (mounted) setState(() => stage = _Stage.permissionRequired);
+        return;
+      }
+      if (mounted) {
+        setState(() {
+          stage = _Stage.failed;
+          problem = error.message ?? error.code;
+        });
+      }
+    } catch (error) {
+      downloaded = null;
+      if (mounted) {
+        setState(() {
+          stage = _Stage.failed;
+          problem = '$error'
+              .replaceFirst('Bad state: ', '')
+              .replaceFirst('HttpException: ', '');
+        });
+      }
+    }
+  }
+
   Future<void> start() async {
+    if (downloaded != null &&
+        asset != null &&
+        await downloaded!.exists()) {
+      await _installDownloaded();
+      return;
+    }
     setState(() {
       stage = _Stage.downloading;
       progress = 0;
@@ -52,23 +146,14 @@ class _UpdateDialogState extends State<UpdateDialog> {
         if (mounted) Navigator.of(context).pop();
         return;
       }
-      if (widget.controller.isAndroid) {
-        // The browser downloads the APK over HTTPS from GitHub; tapping it installs the
-        // update over this app. See MainActivity for why ChessPilot doesn't install it.
-        await widget.controller.openReleasePage(asset!.url);
-        if (mounted) Navigator.of(context).pop();
-        return;
-      }
-      final file = downloaded != null && await downloaded!.exists()
-          ? downloaded!
-          : await downloadUpdate(
-              asset!,
-              target.folder,
-              cancelled: () => cancelled,
-              onProgress: (value) {
-                if (mounted) setState(() => progress = value);
-              },
-            );
+      final file = await downloadUpdate(
+        asset!,
+        target.folder,
+        cancelled: () => cancelled,
+        onProgress: (value) {
+          if (mounted) setState(() => progress = value);
+        },
+      );
       downloaded = file;
       if (!mounted) return;
       // Cancel pressed while the last bytes were being saved.
@@ -76,15 +161,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
         setState(() => stage = _Stage.ready);
         return;
       }
-      setState(() => stage = _Stage.installing);
-      await widget.controller.installUpdate(file, asset!.sha256);
-      // The installer waits for ChessPilot to close, then reopens the new version.
-      // Never wait forever: the installer is already waiting for ChessPilot to exit.
-      await widget.controller
-          .close()
-          .timeout(const Duration(seconds: 5))
-          .catchError((Object _) {});
-      exit(0);
+      await _installDownloaded();
     } on UpdateCancelled {
       if (mounted) setState(() => stage = _Stage.ready);
     } catch (error) {
@@ -102,7 +179,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
 
   /// One line on what Update now does on this device.
   String get readyText => widget.controller.isAndroid
-      ? 'Your browser will download it. Tap the download when it finishes to install it. Your settings stay.'
+      ? 'Downloads inside ChessAssist and opens the Android installer. Your settings stay.'
       : Platform.isMacOS
       // An ad-hoc signed app is a new app to macOS after each update.
       ? 'ChessAssist will restart by itself in about a minute. macOS may ask you to allow it again. Your settings stay.'
@@ -133,6 +210,22 @@ class _UpdateDialogState extends State<UpdateDialog> {
         TextButton(
           onPressed: () => cancelled = true,
           child: const Text('Cancel'),
+        ),
+      ],
+      _Stage.permissionRequired => [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Later'),
+        ),
+        OutlinedButton(
+          onPressed: _installDownloaded,
+          child: const Text('Install update'),
+        ),
+        FilledButton(
+          onPressed: () => widget.controller
+              .requestInstallPermission()
+              .catchError((Object _) {}),
+          child: const Text('Allow permission'),
         ),
       ],
       _Stage.installing => <Widget>[],
@@ -209,8 +302,21 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           Padding(
                             padding: const EdgeInsets.only(bottom: 12),
                             child: Text(
-                              'The update couldn\'t be installed. Nothing was changed. Check your internet connection and try again, or download it yourself.',
+                              problem == null || problem!.isEmpty
+                                  ? 'The update couldn\'t be installed. Nothing was changed. Check your internet connection and try again, or download it yourself.'
+                                  : 'The update couldn\'t be installed: $problem',
                               style: error,
+                            ),
+                          ),
+                        if (stage == _Stage.permissionRequired)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 12),
+                            child: Text(
+                              'Update downloaded. Allow "Install unknown apps" for ChessAssist to install it directly inside the app.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xffd8b86a),
+                              ),
                             ),
                           ),
                         for (final line in highlights)
@@ -272,14 +378,16 @@ class _UpdateDialogState extends State<UpdateDialog> {
                       ),
                     ],
                   ),
-                  _Stage.installing => const Column(
+                  _Stage.installing => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(height: 12),
-                      LinearProgressIndicator(),
-                      SizedBox(height: 6),
+                      const SizedBox(height: 12),
+                      const LinearProgressIndicator(),
+                      const SizedBox(height: 6),
                       Text(
-                        'Installing… ChessAssist will restart in a moment.',
+                        widget.controller.isAndroid
+                            ? 'Opening Android installer…'
+                            : 'Installing… ChessAssist will restart in a moment.',
                         style: muted,
                       ),
                     ],

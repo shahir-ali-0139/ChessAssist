@@ -47,7 +47,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
             service.resources,
             BitmapFactory.decodeResource(
                 service.resources,
-                R.drawable.chesspilot_logo,
+                R.drawable.chessassist_logo,
                 BitmapFactory.Options().apply { inSampleSize = 4 },
             ),
         )

@@ -47,6 +47,17 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "updateDevice" -> result.success(updateDevice())
+                    "canInstallPackages" -> result.success(canInstallPackages())
+                    "requestInstallPermission" -> {
+                        requestInstallPermission()
+                        result.success(null)
+                    }
+                    "installApk" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val apkPath = args?.get("path") as? String
+                        val sha256 = args?.get("sha256") as? String ?: ""
+                        installApk(apkPath, sha256, result)
+                    }
                     "openUrl" -> {
                         openReleasePage(call.arguments as? String)
                         result.success(null)
@@ -131,9 +142,100 @@ class MainActivity : FlutterActivity() {
             } catch (error: Exception) { result.error("android_setup", error.message, null) }
         }
     }
-    // In-app updates: the APK opens in the browser, which downloads it and hands it to
-    // Android's installer. ChessPilot asks for no install permission: Accessibility plus
-    // "install other apps" is a pattern Play Protect treats as dangerous.
+    // Native in-app updates: Flutter downloads the APK into cacheDir/updates, then
+    // hands it to Android's package installer via FileProvider after checking the
+    // "Install unknown apps" permission and optional SHA-256 digest.
+    private fun canInstallPackages(): Boolean =
+        Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()
+
+    private fun requestInstallPermission() {
+        val intent = if (Build.VERSION.SDK_INT >= 26) {
+            Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName"),
+            )
+        } else {
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null),
+            )
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null),
+                ),
+            )
+        }
+    }
+
+    private fun installApk(apkPath: String?, sha256: String, result: MethodChannel.Result) {
+        if (apkPath.isNullOrBlank()) {
+            result.error("invalid_apk", "Missing update APK path", null)
+            return
+        }
+        if (!canInstallPackages()) {
+            result.error(
+                "install_permission_required",
+                "Allow 'Install unknown apps' for ChessAssist to install updates",
+                null,
+            )
+            return
+        }
+        val updatesDir = java.io.File(cacheDir, "updates").canonicalFile
+        val apkFile = java.io.File(apkPath).canonicalFile
+        if (!apkFile.path.startsWith(updatesDir.path + java.io.File.separator) ||
+            !apkFile.isFile ||
+            !apkFile.name.endsWith(".apk", ignoreCase = true)
+        ) {
+            result.error("invalid_apk", "Update file is missing or invalid", null)
+            return
+        }
+        Thread({
+            val verificationError = runCatching {
+                val expected = sha256.removePrefix("sha256:").lowercase()
+                if (expected.isNotEmpty()) {
+                    val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    apkFile.inputStream().buffered().use { stream ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val read = stream.read(buffer)
+                            if (read <= 0) break
+                            digest.update(buffer, 0, read)
+                        }
+                    }
+                    val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                    check(actual == expected) { "Downloaded APK failed integrity check" }
+                }
+            }.exceptionOrNull()
+            runOnUiThread {
+                if (verificationError != null) {
+                    result.error("invalid_apk", verificationError.message, null)
+                    return@runOnUiThread
+                }
+                try {
+                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                        this,
+                        "$packageName.diagnostics",
+                        apkFile,
+                    )
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                    result.success(null)
+                } catch (error: Exception) {
+                    result.error("install_failed", "Could not start installer: ${error.message}", null)
+                }
+            }
+        }, "ChessAssist update verify").start()
+    }
+
     @Suppress("DEPRECATION")
     private fun updateDevice(): Map<String, Any> {
         val info = packageManager.getPackageInfo(packageName, 0)

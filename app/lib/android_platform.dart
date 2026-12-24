@@ -16,4 +16,10 @@ class AndroidPlatform {
       Map<String, dynamic>.from(
         (await channel.invokeMapMethod<String, dynamic>('updateDevice'))!,
       );
+  Future<bool> canInstallPackages() async =>
+      (await channel.invokeMethod<bool>('canInstallPackages')) ?? false;
+  Future<void> requestInstallPermission() =>
+      channel.invokeMethod<void>('requestInstallPermission');
+  Future<void> installApk(String path, String sha256) => channel
+      .invokeMethod<void>('installApk', {'path': path, 'sha256': sha256});
 }

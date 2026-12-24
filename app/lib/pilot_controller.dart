@@ -221,9 +221,25 @@ class PilotController extends ChangeNotifier {
     }
   }
 
-  /// Desktop only: checks the file's SHA-256 and starts installing it. ChessPilot must
-  /// quit next so the installer can replace it.
+  /// Checks whether this app can hand a downloaded APK to Android's installer.
+  Future<bool> canInstallUpdates() async {
+    if (android != null) return android!.canInstallPackages();
+    return true;
+  }
+
+  /// Opens Android Settings for the "Install unknown apps" permission.
+  Future<void> requestInstallPermission() async {
+    if (android != null) await android!.requestInstallPermission();
+  }
+
+  /// Checks the file's SHA-256 and starts installing it. On desktop, ChessAssist must
+  /// quit next so the installer can replace it. On Android, the native package installer
+  /// opens directly inside the app.
   Future<void> installUpdate(File file, String sha256) async {
+    if (android != null) {
+      await android!.installApk(file.path, sha256);
+      return;
+    }
     final path = _client?.path ?? NativeClient.discover().path;
     await Isolate.run(
       () => NativeClient(path).request({

@@ -169,12 +169,16 @@ object PilotRuntime {
                 it.getSystemService(PowerManager::class.java)
                     ?.isIgnoringBatteryOptimizations(it.packageName) == true
         } ?: false
+        val installUnknownApps = context?.let {
+            Build.VERSION.SDK_INT < 26 || it.packageManager.canRequestPackageInstalls()
+        } ?: false
         return mapOf(
             "touch" to (PilotTouchService.current != null),
             "capture" to (captureEpoch != 0L),
             "overlay" to overlayGranted,
             "notifications" to notificationsGranted,
             "battery_unrestricted" to batteryUnrestricted,
+            "install_unknown_apps" to installUnknownApps,
             "workflow_state" to workflowState,
             "error" to platformError,
         )

@@ -365,7 +365,7 @@ Future<File> downloadUpdate(
   final part = File('${file.path}.part');
   final client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 20)
-    ..userAgent = 'ChessPilot-update';
+    ..userAgent = 'ChessAssist-update';
   IOSink? sink;
   // Cancel works even while the connection is stalled between chunks.
   final watch = Timer.periodic(const Duration(milliseconds: 250), (_) {

@@ -698,6 +698,8 @@ class _PilotControlsState extends State<PilotControls> {
     final overlayGranted = controller.platformState?['overlay'] == true;
     final batteryUnrestricted =
         controller.platformState?['battery_unrestricted'] == true;
+    final installUnknownApps =
+        controller.platformState?['install_unknown_apps'] == true;
     final touch = controller.platformState?['touch'] == true;
     final isInitializing =
         busy &&
@@ -797,6 +799,12 @@ class _PilotControlsState extends State<PilotControls> {
               ok: batteryUnrestricted,
               warn: !batteryUnrestricted,
             ),
+            _statusRow(
+              'Install unknown apps',
+              installUnknownApps ? 'Allowed' : 'Not allowed',
+              ok: installUnknownApps,
+              warn: !installUnknownApps,
+            ),
             const SizedBox(height: 10),
             Wrap(
               alignment: WrapAlignment.end,
@@ -829,6 +837,8 @@ class _PilotControlsState extends State<PilotControls> {
     final overlayGranted = controller.platformState?['overlay'] == true;
     final batteryUnrestricted =
         controller.platformState?['battery_unrestricted'] == true;
+    final installUnknownApps =
+        controller.platformState?['install_unknown_apps'] == true;
     final ready = sharing && controller.state!['capture_ready'] == true;
     final preparing =
         busy && controller.state!['operation'] == 'initialize_capture';
@@ -937,6 +947,15 @@ class _PilotControlsState extends State<PilotControls> {
                     controller.platformAction('disableBatteryOptimization'),
                 icon: const Icon(Icons.battery_saver_outlined, size: 18),
                 label: const Text('Disable battery optimization'),
+              ),
+            ],
+            if (!installUnknownApps) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    controller.platformAction('requestInstallPermission'),
+                icon: const Icon(Icons.install_mobile_outlined, size: 18),
+                label: const Text('Allow install unknown apps'),
               ),
             ],
           ],
