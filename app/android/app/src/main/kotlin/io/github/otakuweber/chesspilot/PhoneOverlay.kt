@@ -61,8 +61,8 @@ class PhoneOverlay(private val service: AccessibilityService) {
     private val root = LinearLayout(service).apply {
         orientation = LinearLayout.VERTICAL
         background = GradientDrawable().apply {
-            setColor(Color.rgb(24, 28, 26))
-            setStroke(dp(1), Color.rgb(58, 76, 65))
+            setColor(Color.rgb(27, 33, 26))
+            setStroke(dp(1), Color.rgb(60, 71, 56))
         }
         clipToOutline = true
         elevation = dp(6).toFloat()
@@ -261,7 +261,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
             setTextColor(
                 ColorStateList(
                     arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-                    intArrayOf(Color.rgb(122, 132, 126), Color.WHITE),
+                    intArrayOf(Color.rgb(122, 130, 118), Color.rgb(241, 242, 235)),
                 ),
             )
             background = RippleDrawable(
@@ -275,7 +275,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
             setOnClickListener { action() }
         }
 
-    private fun buttonTint(normal: Int, disabled: Int = Color.rgb(44, 50, 46)) = ColorStateList(
+    private fun buttonTint(normal: Int, disabled: Int = Color.rgb(44, 53, 41)) = ColorStateList(
         arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
         intArrayOf(disabled, normal),
     )
@@ -357,7 +357,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
         val largeText = service.resources.configuration.fontScale > 1.3f
         root.addView(createHeader(largeText))
         root.addView(
-            View(service).apply { setBackgroundColor(Color.rgb(48, 60, 53)) },
+            View(service).apply { setBackgroundColor(Color.rgb(60, 71, 56)) },
             LinearLayout.LayoutParams(-1, dp(1)).apply {
                 topMargin = dp(4)
                 bottomMargin = dp(8)
@@ -386,7 +386,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
         )
         val metadata = TextView(service).apply {
             textSize = 12f
-            setTextColor(Color.rgb(220, 229, 223))
+            setTextColor(Color.rgb(218, 220, 206))
             isSingleLine = true
             maxLines = 1
             includeFontPadding = false
@@ -398,7 +398,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
         draggable(metadata) { openApp() }
         val status = TextView(service).apply {
             textSize = 11f
-            setTextColor(Color.rgb(164, 186, 171))
+            setTextColor(Color.rgb(174, 179, 164))
             isSingleLine = !largeText
             maxLines = if (largeText) 2 else 1
             includeFontPadding = false
@@ -421,7 +421,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
             text = "−"
             contentDescription = "Collapse floating controls"
             textSize = 20f
-            setTextColor(Color.rgb(185, 198, 189))
+            setTextColor(Color.rgb(183, 190, 174))
             setTypeface(null, Typeface.NORMAL)
             includeFontPadding = false
             stateListAnimator = null
@@ -482,7 +482,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
         val dotColor = indicatorColor(workflow, active, hasError)
         (statusDot?.background as? GradientDrawable)?.setColor(dotColor)
         title?.setTextColor(
-            if (hasError) COLOR_ERROR else Color.rgb(176, 198, 183),
+            if (hasError) COLOR_ERROR else Color.rgb(178, 184, 168),
         )
         updateBubble(active, hasError, dotColor)
         updateControls(active)
@@ -501,31 +501,31 @@ class PhoneOverlay(private val service: AccessibilityService) {
             }
             contentDescription = if (active) "Stop ChessAssist" else "Expand ChessAssist controls"
             val fill = when {
-                active -> Color.rgb(170, 44, 42)
-                hasError -> Color.rgb(110, 56, 48)
-                else -> Color.rgb(17, 22, 36)
+                active -> Color.rgb(164, 66, 60)
+                hasError -> Color.rgb(112, 58, 52)
+                else -> Color.rgb(40, 49, 37)
             }
             backgroundTintList = buttonTint(fill)
             (root.background as? GradientDrawable)?.setStroke(
                 dp(2),
-                if (active || hasError) dotColor else Color.rgb(245, 196, 94),
+                if (active || hasError) dotColor else Color.rgb(183, 184, 168),
             )
         }
         if (expanded) {
-            (root.background as? GradientDrawable)?.setStroke(dp(1), Color.rgb(58, 76, 65))
+            (root.background as? GradientDrawable)?.setStroke(dp(1), Color.rgb(60, 71, 56))
         }
     }
 
     private fun indicatorColor(workflow: String, active: Boolean, hasError: Boolean): Int = when {
         hasError -> COLOR_ERROR
-        !active && state.optString("game_result") == "checkmate" -> Color.rgb(129, 199, 132)
-        workflow == "ANALYZING" || workflow == "VALIDATING_MOVE" -> Color.rgb(100, 181, 246)
-        workflow == "EXECUTING_MOVE" -> Color.rgb(129, 199, 132)
-        workflow == "WAITING_FOR_OPPONENT" -> Color.rgb(255, 183, 77)
+        !active && state.optString("game_result") == "checkmate" -> Color.rgb(155, 184, 131)
+        workflow == "ANALYZING" || workflow == "VALIDATING_MOVE" -> Color.rgb(160, 186, 200)
+        workflow == "EXECUTING_MOVE" -> Color.rgb(155, 184, 131)
+        workflow == "WAITING_FOR_OPPONENT" -> Color.rgb(216, 184, 106)
         workflow == "DETECTING_BOARD" || workflow == "DETECTING_COLOR" || workflow == "INITIALIZING" ->
-            Color.rgb(77, 208, 225)
+            Color.rgb(194, 196, 181)
         state.optBoolean("engine_ready") && state.optBoolean("automation_ready") ->
-            Color.rgb(76, 175, 80)
+            Color.rgb(139, 168, 112)
         else -> COLOR_IDLE
     }
 
@@ -592,9 +592,9 @@ class PhoneOverlay(private val service: AccessibilityService) {
         private const val TAG = "ChessPilotOverlay"
         private const val PANEL_WIDTH_DP = 198
         private const val BUBBLE_SIZE_DP = 50
-        private val COLOR_START = Color.rgb(46, 125, 50)
-        private val COLOR_STOP = Color.rgb(198, 40, 40)
-        private val COLOR_IDLE = Color.rgb(144, 164, 174)
-        private val COLOR_ERROR = Color.rgb(239, 83, 80)
+        private val COLOR_START = Color.rgb(85, 107, 71)
+        private val COLOR_STOP = Color.rgb(164, 66, 60)
+        private val COLOR_IDLE = Color.rgb(160, 168, 152)
+        private val COLOR_ERROR = Color.rgb(217, 119, 112)
     }
 }

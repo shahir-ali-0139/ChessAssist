@@ -25,51 +25,79 @@ class ChessPilotApp extends StatelessWidget {
     theme: ThemeData(
       brightness: Brightness.dark,
       useMaterial3: true,
-      scaffoldBackgroundColor: const Color(0xff181c1a),
+      // Stockfish-inspired palette: deep olive-charcoal surfaces, stone-cream ink, sage accents.
+      scaffoldBackgroundColor: const Color(0xff1b211a),
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xff4caf50),
+        seedColor: const Color(0xff5a6f4c),
         brightness: Brightness.dark,
-        primary: const Color(0xff4caf50),
-        surface: const Color(0xff212724),
+        primary: const Color(0xff9bb883),
+        onPrimary: const Color(0xff181d17),
+        secondary: const Color(0xffc2c4b5),
+        surface: const Color(0xff232b21),
+        error: const Color(0xffd97770),
       ),
       cardTheme: const CardThemeData(
-        color: Color(0xff212724),
+        color: Color(0xff232b21),
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(14)),
-          side: BorderSide(color: Color(0xff323e37)),
+          borderRadius: BorderRadius.all(Radius.circular(12)),
+          side: BorderSide(color: Color(0xff3c4738)),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          backgroundColor: const Color(0xff556b47),
+          foregroundColor: const Color(0xfff1f2eb),
           minimumSize: const Size(0, 44),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
           ),
-          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.2,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          foregroundColor: const Color(0xffd5d7ca),
+          side: const BorderSide(color: Color(0xff4a5645)),
           minimumSize: const Size(0, 40),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
           ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: const Color(0xffb7caa4),
         ),
       ),
       sliderTheme: SliderThemeData(
         trackHeight: 4,
         trackGap: 0,
-        inactiveTrackColor: const Color(0xff48544d),
+        inactiveTrackColor: const Color(0xff465242),
         tickMarkShape: SliderTickMarkShape.noTickMark,
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
         overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
       ),
       dividerTheme: const DividerThemeData(
-        color: Color(0xff323e37),
+        color: Color(0xff3c4738),
         thickness: 1,
+      ),
+      dialogTheme: const DialogThemeData(
+        backgroundColor: Color(0xff232b21),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(14)),
+          side: BorderSide(color: Color(0xff3c4738)),
+        ),
+      ),
+      snackBarTheme: const SnackBarThemeData(
+        backgroundColor: Color(0xff2c3529),
+        contentTextStyle: TextStyle(color: Color(0xffe9ebe2)),
       ),
     ),
     home: PilotControls(controller: controller),
@@ -111,8 +139,8 @@ class _PilotControlsState extends State<PilotControls> {
   Widget _updateNotice(UpdateInfo info) => Container(
     padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
     decoration: BoxDecoration(
-      color: const Color(0xff81c784).withValues(alpha: 0.08),
-      border: Border.all(color: const Color(0xff81c784).withValues(alpha: 0.3)),
+      color: const Color(0xff9bb883).withValues(alpha: 0.1),
+      border: Border.all(color: const Color(0xff9bb883).withValues(alpha: 0.35)),
       borderRadius: BorderRadius.circular(6),
     ),
     child: Row(
@@ -406,9 +434,10 @@ class _PilotControlsState extends State<PilotControls> {
             child: Text(
               'ChessAssist',
               style: TextStyle(
-                color: Color(0xff4caf50),
-                fontSize: 26,
-                fontWeight: FontWeight.bold,
+                color: Color(0xffd2d4c6),
+                fontSize: 25,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.6,
               ),
             ),
           ),
@@ -593,10 +622,10 @@ class _PilotControlsState extends State<PilotControls> {
     bool warn = false,
   }) {
     final color = ok
-        ? const Color(0xff81c784)
+        ? const Color(0xff9bb883)
         : warn
-        ? const Color(0xffffb74d)
-        : const Color(0xffef9a9a);
+        ? const Color(0xffd8b86a)
+        : const Color(0xffd97770);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -696,19 +725,20 @@ class _PilotControlsState extends State<PilotControls> {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xff4caf50).withValues(alpha: 0.14),
+                    color: const Color(0xff5a6f4c).withValues(alpha: 0.25),
                     border: Border.all(
-                      color: const Color(0xff4caf50).withValues(alpha: 0.4),
+                      color: const Color(0xff9bb883).withValues(alpha: 0.5),
                     ),
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
                     workflowState,
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: 0.5,
-                      color: Color(0xff81c784),
+                      letterSpacing: 0.7,
+                      fontFamily: 'monospace',
+                      color: Color(0xffd2dcc6),
                     ),
                   ),
                 ),
@@ -869,7 +899,7 @@ class _PilotControlsState extends State<PilotControls> {
             ] else ...[
               const Text(
                 'Touch control enabled',
-                style: TextStyle(fontSize: 12, color: Color(0xff81c784)),
+                style: TextStyle(fontSize: 12, color: Color(0xff9bb883)),
               ),
               const SizedBox(height: 6),
               OutlinedButton(
@@ -932,29 +962,30 @@ class _PilotControlsState extends State<PilotControls> {
   Widget _engineControl() => Container(
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
-      color: const Color(0xff1b211e),
-      border: Border.all(color: const Color(0xff323e37)),
+      color: const Color(0xff2c3529),
+      border: Border.all(color: const Color(0xff3c4738)),
       borderRadius: BorderRadius.circular(10),
     ),
     child: Row(
       children: [
-        const Icon(Icons.memory, size: 20, color: Color(0xff81c784)),
+        const Icon(Icons.memory, size: 20, color: Color(0xffb8c5a8)),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Stockfish Depth: Adaptive (d$depth)',
+                'Stockfish 19 · Depth: Adaptive (d$depth)',
                 style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
+                  color: Color(0xffe7e9df),
                 ),
               ),
               const SizedBox(height: 2),
               const Text(
-                'Auto-tuned for your device for balanced accuracy & speed.',
-                style: TextStyle(fontSize: 11, color: Colors.white60),
+                'Full Grandmaster strength · auto-tuned for this device.',
+                style: TextStyle(fontSize: 11, color: Color(0xffaeb3a4)),
               ),
             ],
           ),
@@ -972,8 +1003,8 @@ class _PilotControlsState extends State<PilotControls> {
       const Text('Screenshot delay', style: TextStyle(fontSize: 14)),
       DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xff4a4a4a),
-          borderRadius: BorderRadius.circular(5),
+          color: const Color(0xff2c3529),
+          borderRadius: BorderRadius.circular(6),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1024,7 +1055,7 @@ class _PilotControlsState extends State<PilotControls> {
     final accent = error != null
         ? Theme.of(context).colorScheme.error
         : result != null
-        ? const Color(0xff81c784)
+        ? const Color(0xff9bb883)
         : Colors.white70;
     final title = error != null
         ? invalidPosition
@@ -1332,7 +1363,7 @@ class _PilotControlsState extends State<PilotControls> {
           child: Focus(
             autofocus: true,
             child: Scaffold(
-              backgroundColor: _compactSetup ? const Color(0xff373737) : null,
+              backgroundColor: _compactSetup ? const Color(0xff232b21) : null,
               appBar: controller.isAndroid
                   ? AppBar(
                       automaticallyImplyLeading: false,

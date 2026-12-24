@@ -125,7 +125,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
   Widget build(BuildContext context) {
     final busy = stage == _Stage.downloading || stage == _Stage.installing;
     final theme = Theme.of(context);
-    const green = Color(0xff81c784);
+    const green = Color(0xff9bb883);
     const muted = TextStyle(fontSize: 12, color: Colors.white60);
     final error = TextStyle(fontSize: 12, color: theme.colorScheme.error);
     final buttons = switch (stage) {
