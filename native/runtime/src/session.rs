@@ -85,6 +85,12 @@ pub fn adaptive_device_delay() -> f64 {
     }
 }
 
+/// Backs off the screenshot delay slightly when animations or slow redraws cause retries,
+/// then settles back toward `base_delay` once frames match cleanly.
+pub fn adaptive_delay_for_stability(base_delay: f64, retries: u32) -> f64 {
+    (base_delay + f64::from(retries) * 0.15).clamp(base_delay.min(0.90), 0.90)
+}
+
 /// Adjusts Grandmaster depth dynamically by game phase: strong and responsive in openings,
 /// full base depth in middlegames, and even deeper in low-piece endgames.
 pub fn adaptive_depth_for_fen(base_depth: u32, fen: Option<&str>) -> u32 {
@@ -1055,12 +1061,14 @@ impl Session {
                         //    stale baselines after 2 consecutive mismatches and surfacing
                         //    overlay-blocking errors directly.
                         let base_depth = adaptive_device_depth();
+                        let base_delay = adaptive_device_delay();
                         let mut active_settings = settings.clone();
-                        active_settings.screenshot_delay = adaptive_device_delay();
+                        active_settings.screenshot_delay = base_delay;
                         let mut current_pos = position;
                         let mut last_our_move_fen: Option<String> = None;
                         let mut consecutive_mismatch: u32 = 0;
                         let mut consecutive_no_board: u32 = 0;
+                        let mut delay_backoff: u32 = 0;
 
                         // Wait for two identical frames before the very first move on START
                         // so we don't fire while an opponent piece is mid-animation.
@@ -1103,7 +1111,13 @@ impl Session {
                                 base_depth,
                                 current_pos.as_ref().map(|p| p.fen.as_str()),
                             );
-                            lock(&session.state).settings.depth = active_settings.depth;
+                            active_settings.screenshot_delay =
+                                adaptive_delay_for_stability(base_delay, delay_backoff);
+                            {
+                                let mut state = lock(&session.state);
+                                state.settings.depth = active_settings.depth;
+                                state.settings.screenshot_delay = active_settings.screenshot_delay;
+                            }
                             let attempt = controller::auto_play(
                                 &mut source,
                                 &mut input,
@@ -1125,6 +1139,7 @@ impl Session {
                                 Err(crate::controller::PlayError::OpponentToMove) => {
                                     consecutive_mismatch = 0;
                                     consecutive_no_board = 0;
+                                    delay_backoff = delay_backoff.saturating_sub(1);
                                     current_pos = latest_known.or(current_pos);
                                     progress(Progress::Phase(
                                         crate::controller::WorkflowPhase::WaitingForOpponent,
@@ -1265,6 +1280,14 @@ impl Session {
                                     );
                                     if is_mismatch {
                                         consecutive_mismatch += 1;
+                                        delay_backoff = delay_backoff.saturating_add(1).min(4);
+                                    } else if matches!(
+                                        error,
+                                        crate::controller::PlayError::VerificationFailed
+                                            | crate::controller::PlayError::StaleCapture
+                                    ) {
+                                        consecutive_mismatch = 0;
+                                        delay_backoff = delay_backoff.saturating_add(1).min(4);
                                     } else {
                                         consecutive_mismatch = 0;
                                     }
@@ -2044,6 +2067,9 @@ mod tests {
     fn adaptive_device_delay_stays_within_safe_bounds() {
         let delay = adaptive_device_delay();
         assert!((0.25..=0.60).contains(&delay), "unexpected delay: {delay}");
+        assert_eq!(adaptive_delay_for_stability(0.35, 0), 0.35);
+        assert!((adaptive_delay_for_stability(0.35, 2) - 0.65).abs() < 1e-9);
+        assert_eq!(adaptive_delay_for_stability(0.60, 5), 0.90);
     }
     #[test]
     fn adaptive_depth_balances_opening_middlegame_and_endgame() {

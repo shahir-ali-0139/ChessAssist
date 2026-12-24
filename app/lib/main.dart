@@ -218,7 +218,6 @@ class _PilotControlsState extends State<PilotControls> {
     _ => 'AUTO · Detects automatically',
   };
   int get depth => controller.state!['depth'] as int;
-  double get delay => (controller.state!['delay'] as num).toDouble();
   bool get kingside => controller.state!['kingside'] as bool;
   bool get queenside => controller.state!['queenside'] as bool;
   bool get canPlay =>
@@ -1002,9 +1001,9 @@ class _PilotControlsState extends State<PilotControls> {
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
-                'Delay: ${delay.toStringAsFixed(2)} s (adaptive) · Click mode · GM strength',
-                style: const TextStyle(fontSize: 11, color: Color(0xffaeb3a4)),
+              const Text(
+                'Full Grandmaster strength · auto-tuned for this device.',
+                style: TextStyle(fontSize: 11, color: Color(0xffaeb3a4)),
               ),
             ],
           ),

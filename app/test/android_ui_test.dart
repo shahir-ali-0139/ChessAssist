@@ -126,6 +126,7 @@ void main() {
       expect(find.text('Drag'), findsNothing);
       expect(find.byType(Slider), findsNothing);
       expect(find.text('Screenshot delay'), findsNothing);
+      expect(find.textContaining('Delay:'), findsNothing);
       expect(find.byTooltip('Decrease screenshot delay'), findsNothing);
       expect(find.byTooltip('Increase screenshot delay'), findsNothing);
       await tester.scrollUntilVisible(
@@ -135,7 +136,7 @@ void main() {
       );
       expect(find.textContaining('Adaptive'), findsOneWidget);
       expect(
-        find.textContaining('Delay: 0.40 s (adaptive)'),
+        find.textContaining('auto-tuned for this device'),
         findsOneWidget,
       );
 
