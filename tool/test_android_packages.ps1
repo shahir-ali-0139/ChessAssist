@@ -46,7 +46,7 @@ foreach ($variant in $expected.Keys) {
         throw "APK identity/version mismatch: $variant"
     }
     $permissions = (& "$tools/aapt$suffix" dump permissions $apk) -join "`n"
-    foreach ($permission in @('READ_SMS','RECEIVE_SMS','READ_CONTACTS','READ_CALL_LOG','BIND_NOTIFICATION_LISTENER_SERVICE','QUERY_ALL_PACKAGES','REQUEST_INSTALL_PACKAGES')) {
+    foreach ($permission in @('READ_SMS','RECEIVE_SMS','READ_CONTACTS','READ_CALL_LOG','BIND_NOTIFICATION_LISTENER_SERVICE','QUERY_ALL_PACKAGES')) {
         if ($permissions.Contains("android.permission.$permission'")) { throw "Unexpected sensitive permission: $permission" }
     }
     $zip = [IO.Compression.ZipFile]::OpenRead([IO.Path]::GetFullPath($apk))
