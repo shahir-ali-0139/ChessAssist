@@ -163,13 +163,30 @@ jobs:
       - name: Configure APK signing
         id: signing
         shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          # Signing secrets are not configured on this repository yet.
-          # See RELEASE.md to add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
-          # ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD when ready for production signing.
-          echo "signed=false" >> "$GITHUB_OUTPUT"
-          echo "::notice::Using development signing; add signing secrets per RELEASE.md to enable publisher-signed releases."
+          if [[ -n "$KEYSTORE_B64" && -n "$KEYSTORE_PASS" && -n "$KEY_ALIAS" && -n "$KEY_PASS" ]]; then
+            keystore_path="$RUNNER_TEMP/release.keystore"
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$keystore_path"
+            chmod 600 "$keystore_path"
+            cat > app/android/key.properties <<EOF
+          storeFile=$keystore_path
+          storePassword=$KEYSTORE_PASS
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASS
+          EOF
+            chmod 600 app/android/key.properties
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Using publisher release keystore for permanent in-place updates."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Using development signing; add all 4 signing secrets per RELEASE.md to enable publisher-signed releases."
+          fi
 
       - name: Run Rust unit tests
         run: cargo test --manifest-path native/Cargo.toml --workspace --locked
