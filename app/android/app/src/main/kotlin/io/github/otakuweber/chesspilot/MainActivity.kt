@@ -172,6 +172,39 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun signerDigests(info: android.content.pm.PackageInfo?): Set<String> {
+        if (info == null) return emptySet()
+        val sigs = if (Build.VERSION.SDK_INT >= 28) {
+            val signing = info.signingInfo ?: return emptySet()
+            if (signing.hasMultipleSigners()) signing.apkContentsSigners
+            else signing.signingCertificateHistory
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures
+        } ?: return emptySet()
+        return sigs.map { sig ->
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(sig.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
+    private fun hasMatchingSignature(apkFile: java.io.File): Boolean? {
+        val flags = if (Build.VERSION.SDK_INT >= 28) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+        val installed = runCatching { packageManager.getPackageInfo(packageName, flags) }.getOrNull()
+        val archive = runCatching { packageManager.getPackageArchiveInfo(apkFile.path, flags) }.getOrNull()
+            ?: return null
+        val installedSigners = signerDigests(installed)
+        val archiveSigners = signerDigests(archive)
+        if (installedSigners.isEmpty() || archiveSigners.isEmpty()) return null
+        return installedSigners == archiveSigners
+    }
+
     private fun installApk(apkPath: String?, sha256: String, result: MethodChannel.Result) {
         if (apkPath.isNullOrBlank()) {
             result.error("invalid_apk", "Missing update APK path", null)
@@ -195,6 +228,7 @@ class MainActivity : FlutterActivity() {
             return
         }
         Thread({
+            var errorCode = "invalid_apk"
             val verificationError = runCatching {
                 val expected = sha256.removePrefix("sha256:").lowercase()
                 if (expected.isNotEmpty()) {
@@ -210,10 +244,18 @@ class MainActivity : FlutterActivity() {
                     val actual = digest.digest().joinToString("") { "%02x".format(it) }
                     check(actual == expected) { "Downloaded APK failed integrity check" }
                 }
+                if (hasMatchingSignature(apkFile) == false) {
+                    errorCode = "signature_mismatch"
+                    error(
+                        "This update was signed with a different key than your installed ChessAssist. " +
+                            "Save it from the release page, uninstall the old app, and install the new APK " +
+                            "(or configure permanent signing secrets in GitHub for in-place updates).",
+                    )
+                }
             }.exceptionOrNull()
             runOnUiThread {
                 if (verificationError != null) {
-                    result.error("invalid_apk", verificationError.message, null)
+                    result.error(errorCode, verificationError.message, null)
                     return@runOnUiThread
                 }
                 try {

@@ -105,6 +105,16 @@ class _UpdateDialogState extends State<UpdateDialog>
         if (mounted) setState(() => stage = _Stage.permissionRequired);
         return;
       }
+      if (error.code == 'signature_mismatch') {
+        if (mounted) {
+          setState(() {
+            stage = _Stage.failed;
+            problem =
+                'Signed with a different key than the installed app, so Android cannot update in place. Tap "Download it myself", uninstall ChessAssist once, then install the new APK.';
+          });
+        }
+        return;
+      }
       if (mounted) {
         setState(() {
           stage = _Stage.failed;
