@@ -945,14 +945,16 @@ impl Session {
                         capture,
                         reader: vision.as_mut().ok_or("Board detector is unavailable")?,
                     };
-                    // On Android, keep trying to detect the board/color if a transient frame
-                    // glitch occurs before the first move; only stop on STOP, rotated board,
-                    // or genuine capture loss.
+                    // On Android and Windows, keep trying to detect the board/color if a transient
+                    // frame glitch occurs or no board is visible yet; only stop on STOP, rotated
+                    // board, or genuine capture loss.
                     let (color, position) = match (color, auto_color) {
                         (Some(color), false) => (color, position),
                         (None, false) => return Err("Choose your color first".into()),
                         (current, true) => {
-                            if cfg!(target_os = "android") && automatic {
+                            if (cfg!(target_os = "android") || cfg!(target_os = "windows"))
+                                && automatic
+                            {
                                 loop {
                                     if session.cancelled.load(Ordering::Acquire)
                                         || session.generation.load(Ordering::Acquire) != id
@@ -983,7 +985,11 @@ impl Session {
                                             let _ = session.progress(
                                                 id,
                                                 settings.depth,
-                                                Progress::Status("Re-syncing board..."),
+                                                Progress::Status(if cfg!(target_os = "windows") {
+                                                    "Waiting for visible chessboard..."
+                                                } else {
+                                                    "Re-syncing board..."
+                                                }),
                                             );
                                             if input
                                                 .wait(
@@ -1692,6 +1698,9 @@ fn run_windows_guide(
     progress: &mut impl FnMut(Progress),
 ) -> Result<Option<crate::controller::MoveOutcome>, crate::controller::PlayError> {
     use crate::controller::{Analyzer, Automation, BoardSource, History, PlayError, WorkflowPhase};
+    const START_PLACEMENT: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+    let mut color = color;
+    let mut saw_non_start = false;
     let mut last_guided_placement: Option<String> = None;
     let mut last_geometry = None;
 
@@ -1735,6 +1744,29 @@ fn run_windows_guide(
             .next()
             .unwrap_or("")
             .to_string();
+
+        // Automatically re-detect board orientation when a new game starts after play progressed.
+        if placement == START_PLACEMENT {
+            if automatic && saw_non_start {
+                if let Ok(Some(detected)) = session.find_color(id, source, Some(color)) {
+                    if detected != color {
+                        log::info!(
+                            target: "game",
+                            "New game detected with flipped side; switching guide to {}",
+                            detected.fen()
+                        );
+                        color = detected;
+                        last_guided_placement = None;
+                        last_geometry = None;
+                        saw_non_start = false;
+                        continue;
+                    }
+                }
+                saw_non_start = false;
+            }
+        } else {
+            saw_non_start = true;
+        }
 
         // If the board hasn't changed since we last drew the arrow (or moved slightly),
         // keep the overlay anchored without hammering Stockfish in a tight loop.

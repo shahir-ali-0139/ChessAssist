@@ -11,6 +11,7 @@ class PilotController extends ChangeNotifier {
   PilotController({AndroidPlatform? android})
     : android = android ?? (Platform.isAndroid ? AndroidPlatform() : null);
   bool get isAndroid => android != null;
+  bool get isWindows => !isAndroid && Platform.isWindows;
   Map<String, dynamic>? platformState;
   Map<String, dynamic> _resources = {};
 
@@ -43,6 +44,9 @@ class PilotController extends ChangeNotifier {
       final result = _client!.request({'command': 'open'});
       _session = result['session'] as int;
       state = result['state'] as Map<String, dynamic>;
+      if (isWindows) {
+        command('configure', {'color': 'auto', 'engine': 'stockfish'});
+      }
       if (initializeEngine) command('initialize');
     } catch (e) {
       error = '$e';

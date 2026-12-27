@@ -116,6 +116,7 @@ class _PilotControlsState extends State<PilotControls> {
   late final AppLifecycleListener lifecycle;
   final playKey = GlobalKey();
   bool requestingPlay = false;
+  bool _autoStartedWindows = false;
   bool? setupWindow;
   int? setupHeight;
   final setupKey = GlobalKey();
@@ -202,8 +203,8 @@ class _PilotControlsState extends State<PilotControls> {
   }
 
   /// White, Black, Auto (found from the board on Play) or null before choosing.
-  /// On Android, player color is permanently AUTO.
-  String? get color => controller.isAndroid
+  /// On Android and Windows, player color is permanently AUTO.
+  String? get color => controller.isAndroid || controller.isWindows
       ? 'Auto'
       : switch (controller.state?['color']) {
           'w' => 'White',
@@ -261,6 +262,23 @@ class _PilotControlsState extends State<PilotControls> {
 
   void refresh() {
     if (!mounted) return;
+    if (controller.isWindows &&
+        !_autoStartedWindows &&
+        controller.state?['engine_ready'] == true &&
+        controller.state?['automation_ready'] == true &&
+        controller.state?['auto_color'] == true &&
+        controller.state?['busy'] != true &&
+        controller.state?['auto_mode'] != true &&
+        controller.state?['game_result'] == null) {
+      _autoStartedWindows = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            controller.state?['busy'] != true &&
+            controller.state?['auto_mode'] != true) {
+          controller.command('set_auto', {'enabled': true});
+        }
+      });
+    }
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncSetupWindow());
   }
@@ -418,7 +436,7 @@ class _PilotControlsState extends State<PilotControls> {
       children: [
         SizedBox(
           width: controller.isAndroid ? 48 : 40,
-          child: color == null || controller.isAndroid
+          child: color == null || controller.isAndroid || controller.isWindows
               ? null
               : IconButton(
                   tooltip: 'Back to the color screen (Esc)',
@@ -697,6 +715,115 @@ class _PilotControlsState extends State<PilotControls> {
     } finally {
       if (mounted) setState(() => checkingUpdate = false);
     }
+  }
+
+  Widget _desktopStatusCard() {
+    final engineReady = controller.state!['engine_ready'] == true;
+    final captureReady = controller.state!['capture_ready'] == true;
+    final isInitializing =
+        busy &&
+        controller.state!['operation']?.toString().startsWith('initialize') ==
+            true;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                const Text(
+                  'System Status',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xff5a6f4c).withValues(alpha: 0.25),
+                    border: Border.all(
+                      color: const Color(0xff9bb883).withValues(alpha: 0.5),
+                    ),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    workflowState,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.7,
+                      fontFamily: 'monospace',
+                      color: Color(0xffd2dcc6),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              detectedColorLabel,
+              style: const TextStyle(fontSize: 12, color: Colors.white60),
+            ),
+            const Divider(height: 20),
+            _statusRow(
+              'Board recognition engine',
+              captureReady
+                  ? 'Ready'
+                  : isInitializing
+                  ? 'Initializing'
+                  : 'Not ready',
+              ok: captureReady,
+              warn: isInitializing,
+            ),
+            _statusRow(
+              'Stockfish engine',
+              engineReady
+                  ? 'Ready'
+                  : isInitializing
+                  ? 'Initializing'
+                  : 'Not ready',
+              ok: engineReady,
+              warn: isInitializing,
+            ),
+            _statusRow(
+              'Graphical guide overlay',
+              autoMode
+                  ? 'Active'
+                  : captureReady
+                  ? 'Ready (arrow only)'
+                  : 'Waiting',
+              ok: captureReady,
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 4,
+              children: [
+                TextButton.icon(
+                  onPressed: checkingUpdate ? null : _manualUpdateCheck,
+                  icon: const Icon(Icons.system_update_alt, size: 18),
+                  label: Text(checkingUpdate ? 'Checking…' : 'Check updates'),
+                ),
+                TextButton.icon(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => DiagnosticsDialog(controller: controller),
+                  ),
+                  icon: const Icon(Icons.terminal, size: 18),
+                  label: const Text('Diagnostics & logs'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _phoneStatusCard() {
@@ -1178,6 +1305,33 @@ class _PilotControlsState extends State<PilotControls> {
             ),
             const SizedBox(height: 18),
             _engineControl(),
+          ] else if (controller.isWindows) ...[
+            FilledButton.icon(
+              key: playKey,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(double.infinity, 48),
+                backgroundColor: busy || autoMode
+                    ? const Color(0xffa4423c)
+                    : const Color(0xff556b47),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: busy || autoMode
+                  ? () => controller.command('stop')
+                  : (controller.state!['engine_ready'] == true &&
+                            controller.state!['automation_ready'] == true
+                        ? () => controller.command('set_auto', {
+                            'enabled': true,
+                          })
+                        : null),
+              icon: Icon(
+                busy || autoMode ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              ),
+              label: Text(busy || autoMode ? 'STOP' : 'START'),
+            ),
+            const SizedBox(height: 12),
+            _moveStatus(),
+            const Divider(height: 26),
+            _engineControl(),
           ] else ...[
             Row(
               children: [
@@ -1352,6 +1506,9 @@ class _PilotControlsState extends State<PilotControls> {
                         _phoneStatusCard(),
                         const SizedBox(height: 12),
                         _phoneSetup(),
+                        const SizedBox(height: 12),
+                      ] else if (controller.isWindows) ...[
+                        _desktopStatusCard(),
                         const SizedBox(height: 12),
                       ],
                       _controls(),
