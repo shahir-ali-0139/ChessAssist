@@ -1056,6 +1056,7 @@ impl Session {
                         // Windows desktop is graphical-guide-only: never move the mouse or send
                         // touch/click input. Draw an anti-aliased arrow + highlights directly
                         // over the detected chessboard using the Win32 layered overlay.
+                        let base_depth = adaptive_device_depth().max(settings.depth);
                         run_windows_guide(
                             session,
                             id,
@@ -1063,7 +1064,7 @@ impl Session {
                             &mut input,
                             engine,
                             color,
-                            &mut settings,
+                            base_depth,
                             automatic,
                             &mut progress,
                         )
@@ -1677,6 +1678,7 @@ impl Session {
     target_os = "macos",
     target_os = "android"
 ))]
+#[cfg_attr(not(windows), allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 fn run_windows_guide(
     session: &Arc<Session>,
@@ -1685,12 +1687,11 @@ fn run_windows_guide(
     input: &mut impl crate::controller::Automation,
     engine: &mut impl crate::controller::History,
     color: Color,
-    settings: &mut Settings,
+    base_depth: u32,
     automatic: bool,
     progress: &mut impl FnMut(Progress),
 ) -> Result<Option<crate::controller::MoveOutcome>, crate::controller::PlayError> {
-    use crate::controller::{PlayError, WorkflowPhase};
-    let base_depth = adaptive_device_depth().max(settings.depth);
+    use crate::controller::{Analyzer, Automation, BoardSource, History, PlayError, WorkflowPhase};
     let mut last_guided_placement: Option<String> = None;
     let mut last_geometry = None;
 
@@ -1791,17 +1792,18 @@ fn run_windows_guide(
         }
 
         let target_depth = adaptive_depth_for_fen(base_depth, Some(&fen));
-        settings.depth = target_depth;
         lock(&session.state).settings.depth = target_depth;
         progress(Progress::Phase(WorkflowPhase::Analyzing));
         progress(Progress::Status("Calculating best move..."));
 
-        let mut on_depth = |d: u32, sc: Option<Score>| {
-            progress(Progress::Analysis(d, sc));
+        let analysis = {
+            let mut on_depth = |d: u32, sc: Option<Score>| {
+                progress(Progress::Analysis(d, sc));
+            };
+            engine
+                .analyze(target_depth, &fen, &session.cancelled, &mut on_depth)
+                .map_err(PlayError::Engine)?
         };
-        let analysis = engine
-            .analyze(target_depth, &fen, &session.cancelled, &mut on_depth)
-            .map_err(PlayError::Engine)?;
 
         if session.cancelled.load(Ordering::Acquire)
             || session.generation.load(Ordering::Acquire) != id
