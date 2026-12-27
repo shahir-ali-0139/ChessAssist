@@ -472,6 +472,7 @@ impl Session {
         crate::android::bridge().cancel_pending();
     }
     pub fn stop(&self) {
+        crate::guide_overlay::hide();
         let mut s = lock(&self.state);
         self.cancel();
         self.generation.fetch_add(1, Ordering::AcqRel);
@@ -1051,7 +1052,22 @@ impl Session {
                         crate::human::Player::Stockfish(engine)
                     };
                     let engine = &mut engine;
-                    let result = if automatic && cfg!(target_os = "android") {
+                    let result = if cfg!(target_os = "windows") {
+                        // Windows desktop is graphical-guide-only: never move the mouse or send
+                        // touch/click input. Draw an anti-aliased arrow + highlights directly
+                        // over the detected chessboard using the Win32 layered overlay.
+                        run_windows_guide(
+                            session,
+                            id,
+                            &mut source,
+                            &mut input,
+                            engine,
+                            color,
+                            &mut settings,
+                            automatic,
+                            &mut progress,
+                        )
+                    } else if automatic && cfg!(target_os = "android") {
                         // On Android:
                         // 1. Keep running until checkmate/stalemate, STOP, or capture loss.
                         // 2. Prevent premoves by tracking the dispatched expected FEN (opponent
@@ -1449,10 +1465,12 @@ impl Session {
                         )
                         .map(Some)
                     };
-                    if let (Ok(Some(outcome)),Some(target))=(&result,return_target) {
-                        if outcome.confirmed_fen.is_some() && !session.cancelled.load(Ordering::Acquire) {
-                            if let Err(error)=input.return_pointer(target,&session.cancelled) {
-                                log::warn!(target:"input","Move verified; pointer return skipped: {error}");
+                    if !cfg!(target_os = "windows") {
+                        if let (Ok(Some(outcome)),Some(target))=(&result,return_target) {
+                            if outcome.confirmed_fen.is_some() && !session.cancelled.load(Ordering::Acquire) {
+                                if let Err(error)=input.return_pointer(target,&session.cancelled) {
+                                    log::warn!(target:"input","Move verified; pointer return skipped: {error}");
+                                }
                             }
                         }
                     }
@@ -1639,6 +1657,7 @@ impl Session {
             return;
         }
         self.stop();
+        crate::guide_overlay::shutdown();
         if let Some(worker) = lock(&self.worker).take() {
             let _ = worker.join();
         }
@@ -1649,6 +1668,183 @@ impl Session {
         state.engine_ready = false;
         state.capture_ready = false;
         state.workflow_state = WorkflowPhase::Idle;
+    }
+}
+
+#[cfg(any(
+    windows,
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android"
+))]
+#[allow(clippy::too_many_arguments)]
+fn run_windows_guide(
+    session: &Arc<Session>,
+    id: u64,
+    source: &mut impl crate::controller::BoardSource,
+    input: &mut impl crate::controller::Automation,
+    engine: &mut impl crate::controller::History,
+    color: Color,
+    settings: &mut Settings,
+    automatic: bool,
+    progress: &mut impl FnMut(Progress),
+) -> Result<Option<crate::controller::MoveOutcome>, crate::controller::PlayError> {
+    use crate::controller::{PlayError, WorkflowPhase};
+    let base_depth = adaptive_device_depth().max(settings.depth);
+    let mut last_guided_placement: Option<String> = None;
+    let mut last_geometry = None;
+
+    loop {
+        if session.cancelled.load(Ordering::Acquire)
+            || session.generation.load(Ordering::Acquire) != id
+        {
+            crate::guide_overlay::hide();
+            return Err(PlayError::Stopped);
+        }
+
+        progress(Progress::Phase(WorkflowPhase::DetectingBoard));
+        progress(Progress::Status(if automatic {
+            "Scanning board for guide..."
+        } else {
+            "Analyzing board..."
+        }));
+
+        let observed = match source.observe(color, &session.cancelled) {
+            Ok(obs) => obs,
+            Err(err) => {
+                crate::guide_overlay::hide();
+                if !automatic {
+                    return Err(PlayError::Detection(err));
+                }
+                progress(Progress::Status("Waiting for visible chessboard..."));
+                if input
+                    .wait(std::time::Duration::from_millis(600), &session.cancelled)
+                    .is_err()
+                {
+                    return Err(PlayError::Stopped);
+                }
+                continue;
+            }
+        };
+
+        let placement = observed
+            .board
+            .fen
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_string();
+
+        // If the board hasn't changed since we last drew the arrow (or moved slightly),
+        // keep the overlay anchored without hammering Stockfish in a tight loop.
+        if automatic && last_guided_placement.as_deref() == Some(placement.as_str()) {
+            if last_geometry != Some(observed.board.geometry) {
+                let maybe_best = lock(&session.state)
+                    .analysis
+                    .as_ref()
+                    .and_then(|a| a.best_move.clone());
+                if let Some(best) = maybe_best {
+                    crate::guide_overlay::show(observed.board.geometry, color, &best);
+                }
+                last_geometry = Some(observed.board.geometry);
+            }
+            if input
+                .wait(std::time::Duration::from_millis(500), &session.cancelled)
+                .is_err()
+            {
+                crate::guide_overlay::hide();
+                return Err(PlayError::Stopped);
+            }
+            continue;
+        }
+
+        let fen = observed.board.fen.clone();
+        // Check whether the side to move has any legal moves (checkmate / stalemate).
+        if !engine
+            .has_legal_moves(&fen, &session.cancelled)
+            .map_err(PlayError::Engine)?
+        {
+            crate::guide_overlay::hide();
+            let mut state = lock(&session.state);
+            finish_game(&mut state, None);
+            return Ok(None);
+        }
+
+        let turn = fen.split_whitespace().nth(1);
+        if turn != Some(color.fen()) {
+            crate::guide_overlay::hide();
+            last_guided_placement = None;
+            last_geometry = None;
+            if !automatic {
+                return Err(PlayError::OpponentToMove);
+            }
+            progress(Progress::Phase(WorkflowPhase::WaitingForOpponent));
+            progress(Progress::Status("Waiting for opponent..."));
+            if input
+                .wait(std::time::Duration::from_millis(500), &session.cancelled)
+                .is_err()
+            {
+                crate::guide_overlay::hide();
+                return Err(PlayError::Stopped);
+            }
+            continue;
+        }
+
+        let target_depth = adaptive_depth_for_fen(base_depth, Some(&fen));
+        settings.depth = target_depth;
+        lock(&session.state).settings.depth = target_depth;
+        progress(Progress::Phase(WorkflowPhase::Analyzing));
+        progress(Progress::Status("Calculating best move..."));
+
+        let mut on_depth = |d: u32, sc: Option<Score>| {
+            progress(Progress::Analysis(d, sc));
+        };
+        let analysis = engine
+            .analyze(target_depth, &fen, &session.cancelled, &mut on_depth)
+            .map_err(PlayError::Engine)?;
+
+        if session.cancelled.load(Ordering::Acquire)
+            || session.generation.load(Ordering::Acquire) != id
+        {
+            crate::guide_overlay::hide();
+            return Err(PlayError::Stopped);
+        }
+
+        let Some(best_move) = analysis.best_move.clone() else {
+            crate::guide_overlay::hide();
+            let mut state = lock(&session.state);
+            finish_game(&mut state, None);
+            return Ok(None);
+        };
+
+        // Render the click-through arrow & square highlights over the chessboard.
+        crate::guide_overlay::show(observed.board.geometry, color, &best_move);
+        last_guided_placement = Some(placement);
+        last_geometry = Some(observed.board.geometry);
+        progress(Progress::Candidate(analysis.clone()));
+        progress(Progress::Observed(crate::controller::KnownPosition {
+            fen: fen.clone(),
+            geometry: observed.board.geometry,
+            source: observed.source,
+        }));
+        {
+            let mut state = lock(&session.state);
+            state.analysis = Some(analysis.clone());
+            state.status = format!("Guide: {best_move} — play it on the board");
+            state.workflow_state = WorkflowPhase::Ready;
+        }
+
+        if !automatic {
+            return Ok(None);
+        }
+
+        if input
+            .wait(std::time::Duration::from_millis(550), &session.cancelled)
+            .is_err()
+        {
+            crate::guide_overlay::hide();
+            return Err(PlayError::Stopped);
+        }
     }
 }
 

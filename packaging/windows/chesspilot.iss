@@ -2,10 +2,10 @@
   #error Build with tool/build_windows_installer.ps1
 #endif
 #ifdef TestPackage
-  #define AppName "ChessPilot Installer Test"
+  #define AppName "ChessAssist Installer Test"
   #define AppId "io.github.otakuweber.chesspilot.installer-test"
 #else
-  #define AppName "ChessPilot"
+  #define AppName "ChessAssist"
   #define AppId "io.github.otakuweber.chesspilot.desktop"
 #endif
 
@@ -13,9 +13,9 @@
 AppId={#AppId}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=Weber
-AppPublisherURL=https://github.com/OTAKUWeBer/ChessPilot
-AppSupportURL=https://github.com/OTAKUWeBer/ChessPilot/issues
+AppPublisher=Shahir Ali / ChessAssist
+AppPublisherURL=https://github.com/shahir-ali-0139/ChessAssist
+AppSupportURL=https://github.com/shahir-ali-0139/ChessAssist/issues
 DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
 PrivilegesRequired=lowest
@@ -53,8 +53,8 @@ Source: "{#BundleDir}\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recur
 Source: "{#BundleDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\ChessPilot"; Filename: "{app}\chesspilot.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\ChessPilot"; Filename: "{app}\chesspilot.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\ChessAssist"; Filename: "{app}\chesspilot.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\ChessAssist"; Filename: "{app}\chesspilot.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\chesspilot.exe"; Description: "Launch {#AppName}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent

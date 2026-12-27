@@ -347,9 +347,13 @@ jobs:
           fi
 
           if gh release view "$TAG" > /dev/null 2>&1; then
-            # Remove previous assets so the new APK cleanly overrides the old one.
+            # Remove only previous Android assets so Windows assets on the shared release stay intact.
             for old in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
-              gh release delete-asset "$TAG" "$old" --yes
+              case "$old" in
+                ChessAssist-*.apk|SHA256SUMS.txt|build-info.txt)
+                  gh release delete-asset "$TAG" "$old" --yes
+                  ;;
+              esac
             done
             gh release upload "$TAG" \
               release-assets/*.apk \

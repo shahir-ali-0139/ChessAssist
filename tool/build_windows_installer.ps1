@@ -64,7 +64,7 @@ if (-not $IsccPath -or -not (Test-Path -LiteralPath $IsccPath -PathType Leaf)) {
     throw 'Install Inno Setup 6.3 or newer, put ISCC.exe on PATH, or pass -IsccPath.'
 }
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
-$outputName = "ChessPilot-$appVersion-windows-x64"
+$outputName = "ChessAssist-$appVersion-windows-x64"
 if ($TestPackage) { $outputName += '-test' }
 $outputName += '-setup'
 $arguments = @('/Qp', "/DBundleDir=$BundleDir", "/DOutputDir=$OutputDir", "/DOutputName=$outputName",

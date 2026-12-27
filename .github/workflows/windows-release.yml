@@ -1,0 +1,258 @@
+name: Windows x64 Release
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional tag to publish (leave blank to update rolling latest release)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-release:
+    name: Build, Test & Release Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute release metadata
+        id: meta
+        shell: pwsh
+        run: |
+          $pubspec = Get-Content app/pubspec.yaml -Raw
+          $m = [regex]::Match($pubspec, '(?m)^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)\s*$')
+          if (-not $m.Success) { throw 'Invalid version line in app/pubspec.yaml' }
+          $baseName = $m.Groups[1].Value
+          $baseCode = [int]$m.Groups[2].Value
+          $code = $baseCode + [int]$env:GITHUB_RUN_NUMBER
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          $buildDate = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss') + ' UTC'
+
+          $inputTag = '${{ github.event.inputs.release_tag }}'.Trim()
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME.StartsWith('v')) {
+            $tag = $env:GITHUB_REF_NAME
+            $versionName = $tag.TrimStart('v')
+            $isRolling = 'false'
+            $label = $tag
+          } elseif ($inputTag -ne '') {
+            $tag = $inputTag
+            $versionName = $tag.TrimStart('v')
+            $isRolling = if ($tag -eq 'latest') { 'true' } else { 'false' }
+            $label = $tag
+          } else {
+            $tag = 'latest'
+            $versionName = $baseName
+            $isRolling = 'true'
+            $label = 'latest'
+          }
+
+          "version_name=$versionName" >> $env:GITHUB_OUTPUT
+          "version_code=$code" >> $env:GITHUB_OUTPUT
+          "release_tag=$tag" >> $env:GITHUB_OUTPUT
+          "is_rolling=$isRolling" >> $env:GITHUB_OUTPUT
+          "label=$label" >> $env:GITHUB_OUTPUT
+          "short_sha=$shortSha" >> $env:GITHUB_OUTPUT
+          "build_date=$buildDate" >> $env:GITHUB_OUTPUT
+          Write-Host "Windows release metadata: $versionName+$code -> tag=$tag (label=$label)"
+
+      - name: Cache Cargo registry and git dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target/desktop-assets
+          key: win-cargo-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'tool/prepare_desktop.cmake') }}
+          restore-keys: |
+            win-cargo-${{ runner.os }}-
+
+      - name: Install Rust 1.92.0
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.92.0 --profile minimal --target x86_64-pc-windows-msvc
+          rustup default 1.92.0
+
+      - name: Install pinned Flutter SDK
+        shell: pwsh
+        run: |
+          $version = (Get-Content app/.fvmrc -Raw | ConvertFrom-Json).flutter
+          git clone --depth 1 --branch $version https://github.com/flutter/flutter.git "$env:RUNNER_TEMP/flutter"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP/flutter/bin" >> $env:GITHUB_PATH
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to install Inno Setup' }
+
+      - name: Prepare Windows ONNX Runtime assets
+        shell: pwsh
+        run: |
+          cmake -P tool/prepare_desktop.cmake
+          if ($LASTEXITCODE -ne 0) { throw 'prepare_desktop.cmake failed' }
+
+      - name: Sync release version across project files
+        shell: pwsh
+        run: |
+          dart tool/version.dart "${{ steps.meta.outputs.version_name }}+${{ steps.meta.outputs.version_code }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dart tool/version.dart --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Rust unit tests (including Windows guide overlay)
+        shell: pwsh
+        run: |
+          cargo test --manifest-path native/Cargo.toml --workspace --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Flutter analyzer and tests
+        working-directory: app
+        shell: pwsh
+        run: |
+          flutter pub get
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter analyze --no-pub
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter test --no-pub test/android_ui_test.dart test/update_check_test.dart
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Windows x64 release bundle
+        working-directory: app
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter build windows --release --no-pub
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build & smoke-test Inno Setup installer and portable ZIP
+        shell: pwsh
+        run: |
+          $V = '${{ steps.meta.outputs.version_name }}'
+          $CODE = '${{ steps.meta.outputs.version_code }}'
+          $LABEL = '${{ steps.meta.outputs.label }}'
+          $bundle = Join-Path $PWD 'app/build/windows/x64/runner/Release'
+          $out = Join-Path $PWD 'release-assets-windows'
+          if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+          # 1. Verify isolated install, upgrade, and uninstall of Inno Setup package.
+          & ./tool/test_windows_installer.ps1 -BundleDir $bundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # 2. Build production installer.
+          $setupOut = Join-Path $PWD 'app/build/windows/installer'
+          & ./tool/build_windows_installer.ps1 -BundleDir $bundle -OutputDir $setupOut
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $builtSetup = Join-Path $setupOut "ChessAssist-$V-windows-x64-setup.exe"
+          if (-not (Test-Path -LiteralPath $builtSetup)) { throw "Missing setup executable: $builtSetup" }
+          $setupDest = Join-Path $out "ChessAssist-$LABEL-windows-x64-setup.exe"
+          Copy-Item -LiteralPath $builtSetup -Destination $setupDest -Force
+
+          # 3. Build portable ZIP (supports native atomic folder-swap self-updates).
+          $zipDest = Join-Path $out "ChessAssist-$LABEL-windows-x64-portable.zip"
+          Compress-Archive -Path "$bundle\*" -DestinationPath $zipDest -CompressionLevel Optimal -Force
+
+          # 4. Generate SHA-256 checksums and build info.
+          $hashes = foreach ($f in Get-ChildItem -LiteralPath $out -File | Sort-Object Name) {
+            $h = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($f.Name)"
+          }
+          $hashes | Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS-windows.txt') -Encoding utf8
+
+          @"
+          App: ChessAssist Windows x64 (Graphical Guide Only, Stockfish-only)
+          Version: $V ($CODE)
+          Label: $LABEL
+          Commit: $env:GITHUB_SHA
+          Branch/Ref: $env:GITHUB_REF
+          Build Date: ${{ steps.meta.outputs.build_date }}
+          Workflow Run: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID
+          Mode: Graphical Guide Overlay (no mouse/touch automation on desktop)
+          "@ | Set-Content -LiteralPath (Join-Path $out 'build-info-windows.txt') -Encoding utf8
+
+          Get-ChildItem -LiteralPath $out | Format-Table Name,Length -AutoSize
+
+      - name: Upload Windows build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChessAssist-Windows-x64-${{ steps.meta.outputs.version_name }}-b${{ steps.meta.outputs.version_code }}
+          path: release-assets-windows/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Publish / update Windows assets on GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.release_tag }}
+          IS_ROLLING: ${{ steps.meta.outputs.is_rolling }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [[ "$IS_ROLLING" == "true" ]]; then
+            title="ChessAssist Latest (v$VERSION_NAME · build $VERSION_CODE)"
+          else
+            title="ChessAssist $TAG"
+          fi
+
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # Replace only previous Windows assets so Android's ChessAssist-latest.apk stays intact.
+            for old in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
+              case "$old" in
+                ChessAssist-*-windows-x64-*|SHA256SUMS-windows.txt|build-info-windows.txt)
+                  gh release delete-asset "$TAG" "$old" --yes
+                  ;;
+              esac
+            done
+            gh release upload "$TAG" \
+              release-assets-windows/ChessAssist-*-windows-x64-setup.exe \
+              release-assets-windows/ChessAssist-*-windows-x64-portable.zip \
+              release-assets-windows/SHA256SUMS-windows.txt \
+              release-assets-windows/build-info-windows.txt \
+              --clobber
+          else
+            if [[ "$IS_ROLLING" == "true" ]]; then
+              git tag -fa "$TAG" -m "ChessAssist $VERSION_NAME (build $VERSION_CODE)"
+              git push origin "refs/tags/$TAG" --force
+            fi
+            cat > release-assets-windows/RELEASE_NOTES.md <<EOF
+          ## ChessAssist $TAG
+
+          - **Version:** \`$VERSION_NAME\` (build \`$VERSION_CODE\`)
+          - **Windows:** Graphical Guide Only (click-through arrow & square highlights, **no mouse/touch automation**), native in-app updates (Setup EXE & Portable ZIP).
+          - **Android:** Universal APK (when uploaded by the Android workflow).
+          EOF
+            gh release create "$TAG" \
+              release-assets-windows/ChessAssist-*-windows-x64-setup.exe \
+              release-assets-windows/ChessAssist-*-windows-x64-portable.zip \
+              release-assets-windows/SHA256SUMS-windows.txt \
+              release-assets-windows/build-info-windows.txt \
+              --title "$title" \
+              --notes-file release-assets-windows/RELEASE_NOTES.md \
+              --latest
+          fi

@@ -288,9 +288,39 @@ UpdateAsset? assetFor(
     }
     return null;
   }
+  if (installKind == 'windows-setup' || installKind == 'windows-portable') {
+    final isSetup = installKind == 'windows-setup';
+    final candidates = [
+      isSetup
+          ? 'ChessAssist-latest-windows-x64-setup.exe'
+          : 'ChessAssist-latest-windows-x64-portable.zip',
+      isSetup
+          ? 'ChessAssist-v${update.version}-windows-x64-setup.exe'
+          : 'ChessAssist-v${update.version}-windows-x64-portable.zip',
+      isSetup
+          ? 'ChessAssist-${update.version}-windows-x64-setup.exe'
+          : 'ChessAssist-${update.version}-windows-x64-portable.zip',
+      isSetup
+          ? 'ChessPilot-${update.version}-Windows-Setup.exe'
+          : 'ChessPilot-${update.version}-Windows-Portable.zip',
+    ];
+    for (final wanted in candidates) {
+      for (final asset in update.assets) {
+        if (asset.name == wanted) return asset;
+      }
+    }
+    final fallbackSuffix = isSetup
+        ? '-windows-x64-setup.exe'
+        : '-windows-x64-portable.zip';
+    for (final asset in update.assets) {
+      if (asset.name.startsWith('ChessAssist-') &&
+          asset.name.toLowerCase().endsWith(fallbackSuffix)) {
+        return asset;
+      }
+    }
+    return null;
+  }
   final suffix = switch (installKind) {
-    'windows-setup' => '-Windows-Setup.exe',
-    'windows-portable' => '-Windows-Portable.zip',
     'macos' => '-macOS.dmg',
     'linux-appimage' => '-Linux.AppImage',
     'linux-deb' => '-Linux.deb',

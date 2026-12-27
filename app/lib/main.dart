@@ -464,9 +464,18 @@ class _PilotControlsState extends State<PilotControls> {
                 content: Text(
                   controller.isAndroid
                       ? 'Pawn color is permanently AUTO. ChessAssist automatically detects whether White or Black is at the bottom of your board and re-detects it for each new game.\n\nEnable touch control, grant floating overlay permission, and share your entire display.\n\nSwitch to your chessboard and use the single circular floating Play / Pause button:\n• Play — immediately starts detecting board & color, analyzing with Stockfish, executing validated moves, and tracking opponent replies until the match ends.\n• Pause — immediately cancels pending work, preserves game state, and switches back to Play.\n• Drag the circle anywhere along the screen edge to reposition it.'
+                      : Platform.isWindows
+                      ? 'Color screen\nF — find my color from the board (Auto)\nW / B — White / Black\n\nWhile guiding\nP — show best move arrow\nA — Auto Guide on / off (graphical arrow only; no mouse/touch control)\nK / Q — kingside / queenside castling\nEsc — stop and go back to the color screen\n\nAnywhere\n← / → — depth (Stockfish)\n\nWithout clicking ChessAssist first\nAlt+Shift+P / A / S — show guide / Auto Guide on or off / stop${controller.hotkeyProblem == null ? '' : '\n\n${controller.hotkeyProblem}'}'
                       : 'Color screen\nF — find my color from the board (Auto)\nW / B — White / Black\nD / C — drag / click moves\n\nWhile playing\nP — play next move\nA — Auto play on / off (start on your turn)\nK / Q — kingside / queenside castling\nEsc — stop and go back to the color screen\n\nAnywhere\n← / → — depth (Stockfish) or rating (Maia)\n\nWithout clicking ChessPilot first\n${Platform.isMacOS ? '⌥⇧P / ⌥⇧A / ⌥⇧S' : 'Alt+Shift+P / A / S'} — play next move / Auto on or off / stop${controller.hotkeyProblem == null ? '' : '\n\n${controller.hotkeyProblem}'}',
                 ),
                 actions: [
+                  TextButton(
+                    onPressed: checkingUpdate ? null : () {
+                      Navigator.of(context).pop();
+                      _manualUpdateCheck();
+                    },
+                    child: Text(checkingUpdate ? 'Checking…' : 'Check updates'),
+                  ),
                   TextButton(
                     onPressed: () => showDialog<void>(
                       context: context,
@@ -1191,6 +1200,8 @@ class _PilotControlsState extends State<PilotControls> {
                     child: Text(
                       controller.isAndroid
                           ? 'Show floating controls'
+                          : Platform.isWindows
+                          ? 'Show Best Move'
                           : 'Play Next Move',
                     ),
                   ),
@@ -1235,10 +1246,11 @@ class _PilotControlsState extends State<PilotControls> {
               ),
               const Divider(height: 18),
               Tooltip(
-                message:
-                    'Start on your turn. Auto plays the first move, then waits for the opponent.',
+                message: Platform.isWindows
+                    ? 'Continuously scans the board and draws the recommended move arrow over it. Never moves your mouse or clicks.'
+                    : 'Start on your turn. Auto plays the first move, then waits for the opponent.',
                 child: _checkbox(
-                  'Auto Next Moves',
+                  Platform.isWindows ? 'Auto Guide' : 'Auto Next Moves',
                   autoMode,
                   autoMode || canStartAuto ? (value) => setAuto(value) : null,
                 ),

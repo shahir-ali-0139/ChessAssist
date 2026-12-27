@@ -134,6 +134,51 @@ void main() {
     expect(updateFrom(rolling, '3.4.0', currentBuild: 30), isNull);
   });
 
+  test('rolling latest release picks Windows setup and portable assets with digests', () {
+    final digest = 'sha256:${'a' * 64}';
+    final rolling = {
+      'tag_name': 'latest',
+      'name': 'ChessAssist Latest (v3.4.0 · build 42)',
+      'html_url': '${releasePagePrefix}tag/latest',
+      'draft': false,
+      'prerelease': false,
+      'body': '- **Version:** `3.4.0` (build `42`)\n- **Windows guide** added',
+      'assets': [
+        {
+          'name': 'ChessAssist-latest.apk',
+          'browser_download_url': '${downloadPrefix}latest/ChessAssist-latest.apk',
+          'size': 123456,
+          'digest': digest,
+        },
+        {
+          'name': 'ChessAssist-latest-windows-x64-setup.exe',
+          'browser_download_url':
+              '${downloadPrefix}latest/ChessAssist-latest-windows-x64-setup.exe',
+          'size': 234567,
+          'digest': digest,
+        },
+        {
+          'name': 'ChessAssist-latest-windows-x64-portable.zip',
+          'browser_download_url':
+              '${downloadPrefix}latest/ChessAssist-latest-windows-x64-portable.zip',
+          'size': 345678,
+          'digest': digest,
+        },
+      ],
+    };
+    final found = updateFrom(rolling, '3.4.0', currentBuild: 11);
+    expect(found, isNotNull);
+    expect(
+      assetFor(found!, 'windows-setup')?.name,
+      'ChessAssist-latest-windows-x64-setup.exe',
+    );
+    expect(
+      assetFor(found, 'windows-portable')?.name,
+      'ChessAssist-latest-windows-x64-portable.zip',
+    );
+    expect(assetFor(found, 'android')?.name, 'ChessAssist-latest.apk');
+  });
+
   test(
     'downloads stop at the published size and leave nothing half-written',
     () async {

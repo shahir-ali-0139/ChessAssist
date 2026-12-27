@@ -86,7 +86,7 @@ pub fn apply(path: &Path, sha256: &str) -> Result<(), String> {
         .and_then(|n| n.to_str())
         .ok_or("Invalid update file")?;
     let plain_file = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file());
-    if !name.starts_with("ChessPilot-") || !plain_file {
+    if (!name.starts_with("ChessAssist-") && !name.starts_with("ChessPilot-")) || !plain_file {
         return Err("Invalid update file".into());
     }
     private_folder(path.parent().ok_or("Invalid update file")?)?;
@@ -100,17 +100,23 @@ pub fn apply(path: &Path, sha256: &str) -> Result<(), String> {
         return Err("The download did not match its published checksum and was deleted".into());
     }
     let kind = install_kind();
-    let suffix = match kind {
-        "windows-setup" => "-Windows-Setup.exe",
-        "windows-portable" => "-Windows-Portable.zip",
-        "macos" => "-macOS.dmg",
-        "linux-appimage" => ".AppImage",
-        "linux-deb" => ".deb",
-        "linux-run" => "-Linux-Setup.run",
-        _ => return Err("This copy of ChessPilot cannot update itself".into()),
+    let lower = name.to_ascii_lowercase();
+    let matches_kind = match kind {
+        "windows-setup" => {
+            lower.ends_with("-windows-x64-setup.exe") || lower.ends_with("-windows-setup.exe")
+        }
+        "windows-portable" => {
+            lower.ends_with("-windows-x64-portable.zip")
+                || lower.ends_with("-windows-portable.zip")
+        }
+        "macos" => lower.ends_with("-macos.dmg"),
+        "linux-appimage" => lower.ends_with(".appimage"),
+        "linux-deb" => lower.ends_with(".deb"),
+        "linux-run" => lower.ends_with("-linux-setup.run"),
+        _ => return Err("This copy of ChessAssist cannot update itself".into()),
     };
-    if !name.ends_with(suffix) {
-        return Err("This update file does not match how ChessPilot is installed".into());
+    if !matches_kind {
+        return Err("This update file does not match how ChessAssist is installed".into());
     }
     log::info!(target:"update", "Installing {name} ({kind})");
     platform::apply(kind, path)

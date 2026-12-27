@@ -25,7 +25,7 @@ function Invoke-Setup([string]$Path, [string[]]$Arguments) {
     }
 }
 $installArgs = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/TASKS=""', "/DIR=`"$install`"")
-$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'ChessPilot Installer Test/ChessPilot.lnk'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'ChessAssist Installer Test/ChessAssist.lnk'
 $installed = $false
 try {
     Invoke-Setup $setup[0].FullName ($installArgs + "/LOG=`"$(Join-Path $work 'first-install.log')`"")

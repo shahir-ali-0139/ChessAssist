@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "Weber" "\0"
-            VALUE "FileDescription", "chesspilot" "\0"
+            VALUE "FileDescription", "ChessAssist" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "chesspilot" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2024 Weber" "\0"
             VALUE "OriginalFilename", "chesspilot.exe" "\0"
-            VALUE "ProductName", "chesspilot" "\0"
+            VALUE "ProductName", "ChessAssist" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

@@ -445,8 +445,8 @@ pub fn open_folder() -> Result<(), String> {
         .ok_or("No writable log directory")?;
     open_external(path.as_os_str()).map_err(|e| format!("Could not open log folder: {e}"))
 }
-/// The only pages ChessPilot opens for an update.
-pub const RELEASE_PAGE_PREFIX: &str = "https://github.com/OTAKUWeBer/ChessPilot/releases/";
+/// The only pages ChessAssist opens for an update.
+pub const RELEASE_PAGE_PREFIX: &str = "https://github.com/shahir-ali-0139/ChessAssist/releases/";
 /// Opens a release page of this project in the default browser; any other address is refused.
 pub fn open_release_page(url: &str) -> Result<(), String> {
     let safe = url.starts_with(RELEASE_PAGE_PREFIX)
@@ -455,7 +455,7 @@ pub fn open_release_page(url: &str) -> Result<(), String> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"/:.-_".contains(&b));
     if !safe {
-        return Err("Refusing to open an address that is not a ChessPilot release page".into());
+        return Err("Refusing to open an address that is not a ChessAssist release page".into());
     }
     open_external(std::ffi::OsStr::new(url))
 }
