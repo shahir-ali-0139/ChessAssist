@@ -190,7 +190,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
         var downY = 0f
         var originX = 0
         var originY = 0
-        val slop = ViewConfiguration.get(service).scaledTouchSlop
+        val dragThreshold = (ViewConfiguration.get(service).scaledTouchSlop * 1.5f).coerceAtLeast(dp(12).toFloat())
         view.setOnTouchListener { target, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -204,7 +204,7 @@ class PhoneOverlay(private val service: AccessibilityService) {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
-                    if (!dragging && (abs(dx) > slop || abs(dy) > slop)) {
+                    if (!dragging && (abs(dx) > dragThreshold || abs(dy) > dragThreshold)) {
                         dragging = true
                         if (isActive()) command("stop")
                     }
@@ -248,10 +248,22 @@ class PhoneOverlay(private val service: AccessibilityService) {
 
     private fun onTap() {
         if (closed) return
+        // Refresh live state before acting so a tap right after opening the overlay never
+        // bounces back to the dashboard due to stale state.
+        runCatching {
+            state = PilotRuntime.command("status").getJSONObject("state")
+            PilotRuntime.updateFromState(state)
+        }
         when {
             isActive() -> command("stop")
-            canStart() -> command("set_auto", JSONObject().put("enabled", true))
-            else -> openApp()
+            canStart() -> {
+                PilotRuntime.pendingFrameRefresh = true
+                command("set_auto", JSONObject().put("enabled", true))
+            }
+            else -> {
+                update(state)
+                openApp()
+            }
         }
     }
 

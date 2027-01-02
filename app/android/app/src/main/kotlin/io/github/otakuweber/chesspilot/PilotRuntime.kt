@@ -116,10 +116,15 @@ object PilotRuntime {
         command("initialize_capture", copy)
     }
     fun dashboard(visible: Boolean) {
-        dashboardVisible=visible
-        if (visible && !closing && captureEpoch!=0L && session!=null) {
+        dashboardVisible = visible
+        if (visible && !closing && captureEpoch != 0L && session != null) {
             Log.i(TAG, "Dashboard visible; pausing automation")
-            command("stop")
+            runCatching { command("stop") }
+        }
+        // Wake the accessibility poll loop immediately so the floating Play/Pause button
+        // appears with zero lag on leaving the app and hides cleanly when returning.
+        if (captureEpoch != 0L) {
+            PilotTouchService.current?.refreshNow()
         }
     }
     @Synchronized fun stopCapture(reason: String) {

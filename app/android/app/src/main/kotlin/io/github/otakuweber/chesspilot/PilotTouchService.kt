@@ -20,24 +20,48 @@ class PilotTouchService : AccessibilityService() {
             try {
                 val epoch = PilotRuntime.captureEpoch
                 if (epoch != 0L && !PilotRuntime.dashboardVisible) {
-                    if (overlay == null) overlay = PhoneOverlay(this@PilotTouchService)
+                    val created = overlay == null
+                    if (created) {
+                        lastSnapshot = 0L
+                        overlay = runCatching { PhoneOverlay(this@PilotTouchService) }
+                            .onFailure {
+                                android.util.Log.e(
+                                    "ChessPilotTouch",
+                                    "Could not create floating button: ${it.message}",
+                                    it,
+                                )
+                            }
+                            .getOrNull()
+                    }
                     val now = android.os.SystemClock.uptimeMillis()
                     val snapshotInterval = if (PilotRuntime.isWorkflowActive()) 350L else 750L
-                    if (now - lastSnapshot >= snapshotInterval) {
-                        val state = PilotRuntime.command("status").getJSONObject("state")
-                        PilotRuntime.updateFromState(state)
-                        overlay?.update(state)
-                        lastSnapshot = now
+                    if (overlay != null && (created || now - lastSnapshot >= snapshotInterval)) {
+                        runCatching {
+                            val state = PilotRuntime.command("status").getJSONObject("state")
+                            PilotRuntime.updateFromState(state)
+                            overlay?.update(state)
+                            lastSnapshot = now
+                        }.onFailure {
+                            android.util.Log.w(
+                                "ChessPilotTouch",
+                                "Status poll skipped: ${it.message}",
+                            )
+                        }
                     }
                 } else {
                     overlay?.close()
                     overlay = null
+                    lastSnapshot = 0L
                 }
                 if (!active && epoch != 0L && overlay?.inputReady() == true) {
                     PlatformBridge.takeGesture(epoch)?.let { dispatch(JSONObject(it)) }
                 }
             } catch (error: Exception) {
-                PilotRuntime.stopCapture("Touch service failed: ${error.message}")
+                android.util.Log.e(
+                    "ChessPilotTouch",
+                    "Touch loop error (keeping capture alive): ${error.message}",
+                    error,
+                )
             }
             if (PilotRuntime.captureEpoch != 0L) {
                 val delayMs = when {
@@ -57,6 +81,10 @@ class PilotTouchService : AccessibilityService() {
         captureStarted()
     }
     fun captureStarted() {
+        handler.removeCallbacks(poll)
+        handler.post(poll)
+    }
+    fun refreshNow() {
         handler.removeCallbacks(poll)
         handler.post(poll)
     }

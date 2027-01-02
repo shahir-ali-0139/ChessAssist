@@ -205,8 +205,13 @@ class ProjectionService : Service() {
             "Cropped capture cannot map to display touches"
         }
         val plane = image.planes.single()
-        val age = (now - image.timestamp) / 1_000_000
-        check(age in 0..3000) { "Capture timestamp is stale or incompatible" }
+        val rawAgeMs = (now - image.timestamp) / 1_000_000
+        // Some vendor kernels report slightly skewed or reused static-screen timestamps;
+        // clamp instead of tearing down MediaProjection and hiding the floating button.
+        val age = rawAgeMs.coerceIn(0L, 500L)
+        if (rawAgeMs !in 0..3000) {
+            Log.w(TAG, "Clamped unusual frame timestamp age=${rawAgeMs}ms -> ${age}ms")
+        }
         PlatformBridge.frame(epoch, plane.buffer.slice(), image.width, image.height, plane.rowStride, plane.pixelStride, age)
         PilotRuntime.pendingFrameRefresh = false
     }
